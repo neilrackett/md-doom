@@ -1,7 +1,7 @@
 {
   "uuid": "<APP_UUID>",
   "name": "MD/DOOM",
-  "description": "Yes, the SidecarTridge Multi-device is brilliant, but can it run DOOM? MD/DOOM is full speed, fully playable Doom on your Atari ST. To download level packs, head over to <a href=\"https://neilrackett.com/atarist\">neilrackett.com</a> and select MD/DOOM.",
+  "description": "Yes, the SidecarTridge Multi-device is brilliant, but can it run DOOM? MD/DOOM is full speed, fully playable Doom on your Atari ST, TT or Falcon, with sound effects and OPL2 music on all of them. Download the level packs and get shooting. Find out more at <a href=\"https://neilrackett.com/atarist/md-doom\">neilrackett.com</a>.",
   "image": "https://downloads.neilrackett.com/md-doom.webp",
   "tags": [
     "Game",
