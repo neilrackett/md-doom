@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A checkerboard dither, after blue noise on keypad \*: each colour is one
+  of the 16, or two of them half and half, and nothing in between.
+
 ## v1.1.3 (2026-11-13)
 
 - Screens melt into each other in 256 colours on a TT or a Falcon too,

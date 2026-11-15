@@ -47,6 +47,7 @@ typedef enum {
   DOOM_VIDEO_DITHER_BAYER2,      /* 2x2 ordered                        */
   DOOM_VIDEO_DITHER_BAYER4,      /* 4x4 ordered (default)              */
   DOOM_VIDEO_DITHER_BLUENOISE,   /* 32x32 void-and-cluster tile        */
+  DOOM_VIDEO_DITHER_CHECKER,     /* half-and-half checkerboard only    */
   DOOM_VIDEO_DITHER_COUNT
 } doom_video_dither_t;
 

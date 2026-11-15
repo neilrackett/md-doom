@@ -106,8 +106,10 @@ static long color_dist(int r1, int g1, int b1, int r2, int g2, int b2) {
  * Offline against the original frames (S-CIELAB, STE, 4x4 Bayer) this
  * took the error from 2.99 to 2.50 against the two nearest pens and a
  * projection in sRGB, which places every mix between distant pens too
- * light. Without a dither it is simply the nearest pen. */
+ * light. Without a dither it is simply the nearest pen. The checkerboard
+ * can only mix half and half, so there the levels are 0, 8 and 16. */
 #define PAIR_CANDS 4
+#define CHECKER_STEP 8 /* the checkerboard's levels: 0, 8, 16 */
 
 static uint16_t best_pair(const uint8_t *c, const uint8_t (*rgb)[3], const uint16_t (*lin)[3],
                           int n, bool dither) {
@@ -132,6 +134,7 @@ static uint16_t best_pair(const uint8_t *c, const uint8_t (*rgb)[3], const uint1
   unsigned a = cand[0], b = cand[0], t = 0;
   if (!dither) return (uint16_t)(a | (a << 4));
   long best = cd[0];
+  const int32_t q = (s_dither == DOOM_VIDEO_DITHER_CHECKER) ? CHECKER_STEP : 1;
   const int32_t cl[3] = {gamma_lin[c[0]], gamma_lin[c[1]], gamma_lin[c[2]]};
   for (int i = 0; i < nc; i++) {
     for (int j = i + 1; j < nc; j++) {
@@ -145,7 +148,8 @@ static uint16_t best_pair(const uint8_t *c, const uint8_t (*rgb)[3], const uint1
       if (den <= 0) continue;
       int32_t t0 = num <= 0 ? 0 : (num * 16 + den / 2) / den;
       if (t0 > 16) t0 = 16;
-      for (int32_t tt = t0 - 1; tt <= t0 + 1; tt++) {
+      t0 = (t0 + q / 2) / q * q;
+      for (int32_t tt = t0 - q; tt <= t0 + q; tt += q) {
         if (tt < 0 || tt > 16) continue;
         uint8_t m[3];
         for (int ch = 0; ch < 3; ch++) m[ch] = gamma_srgb[(la[ch] + (v[ch] * tt) / 16) >> 2];
@@ -168,11 +172,16 @@ static uint16_t best_pair(const uint8_t *c, const uint8_t (*rgb)[3], const uint1
 static const uint8_t s_bayer4[16] = {0, 8,  2,  10, 12, 4,  14, 6,
                                      3, 11, 1,  9,  15, 7,  13, 5};
 static const uint8_t s_bayer2[4] = {2, 10, 14, 6}; /* scaled to 0..15 */
+/* The checkerboard: a colour is one pen, or two pens half and half,
+ * nothing in between (levels 0, 8 and 16; best_pair keeps to those). */
+static const uint8_t s_checker[2] = {3, 11};
 
 static uint8_t dither_threshold(doom_video_dither_t mode, uint8_t cell) {
   switch (mode) {
     case DOOM_VIDEO_DITHER_BAYER2:
       return s_bayer2[(((cell >> 2) & 1u) << 1) | (cell & 1u)];
+    case DOOM_VIDEO_DITHER_CHECKER:
+      return s_checker[((cell >> 2) ^ cell) & 1u];
     default:
       return s_bayer4[cell & 15u];
   }
@@ -636,6 +645,7 @@ const char *doom_video_dither_name(doom_video_dither_t mode) {
     case DOOM_VIDEO_DITHER_BAYER2: return "BAYER 2X2";
     case DOOM_VIDEO_DITHER_BAYER4: return "BAYER 4X4";
     case DOOM_VIDEO_DITHER_BLUENOISE: return "BLUE NOISE";
+    case DOOM_VIDEO_DITHER_CHECKER: return "CHECKERBOARD";
     default: return "?";
   }
 }

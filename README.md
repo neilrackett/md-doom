@@ -91,7 +91,7 @@ cost of the status bar, exactly as the original did at its largest
 setting; your choice is remembered. The sizes in between are not
 available, because this renderer cannot draw a narrower view.
 
-Dither options: nearest colour, 2×2 Bayer, 4×4 Bayer (default), blue noise.
+Dither options: nearest colour, 2×2 Bayer, 4×4 Bayer (default), blue noise, checkerboard (each colour is one of the 16, or two of them half and half, nothing in between).
 
 The palette is adaptive: it picks the 16 colours for each frame from what is on screen. Dark corridors get dark shades and brown rooms get browns, so there is less dither and less colour cast than with a fixed palette. The status bar gets 16 colours of its own as well, switched in part-way down the screen.
 
