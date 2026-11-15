@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.6 (2026-11-15)
 
 - A checkerboard dither, after blue noise on keypad \*: each colour is one
   of the 16, or two of them half and half, and nothing in between.
