@@ -37,6 +37,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # A build takes about three. One hung for half an hour in apt, and
+    # GitHub's own limit is six hours.
+    timeout-minutes: 15
     # The push trigger already filters to main; this is what stops a
     # manual dispatch from some other branch tagging and releasing it.
     if: github.ref == 'refs/heads/main'
