@@ -61,16 +61,10 @@ Controls match the original PC Doom:
 | Keypad \*       | Cycle through the dither options (see below); your choice is remembered            |
 | Keypad (        | On a TT, turn its internal speaker on or off (off whenever MD/DOOM starts; TOS's setting comes back when you leave) |
 
-**Gamepad support is off in this release.** MD/DOOM can read an
-[Xpad](https://github.com/neilrackett/atarist-xpad) gamepad, but only a
-driver loaded from your AUTO folder can provide one, so it only works
-when MD/DOOM is started from the desktop. That route used to crash with
-anything resident, and gamepad support goes back on once the fix has
-been proven on real hardware.
-
 A joystick in port 1 moves, turns and fires. The mouse turns and walks,
 with the **right** button to fire and the **left** button held to
-strafe.
+strafe. In the menus the joystick moves the cursor, and its fire button
+or the right mouse button selects, or answers yes.
 
 The mouse buttons are the other way round to a PC because of an ST
 quirk: inside the machine, the right mouse button and the joystick's
@@ -78,6 +72,44 @@ fire button are the same wire, and while the mouse is switched on the
 keyboard chip reports that wire as the right mouse button and never as
 the joystick's trigger. So the right button has to be fire, or a
 joystick could not shoot, and strafe goes to the left button instead.
+
+### Gamepads
+
+MD/DOOM works with [Xpad](https://github.com/neilrackett/atarist-xpad)
+gamepad drivers that run from your AUTO folder, such as
+[COMpad](https://github.com/neilrackett/pico-compad)'s `COMPAD.PRG`. The
+driver has to be loaded first, so start MD/DOOM from the desktop: hold
+**Shift** while your ST powers on, then open the cartridge icon and run
+**MDDOOM.TOS**. When MD/DOOM starts by itself, the AUTO folder hasn't
+run yet and there's no gamepad.
+
+| Gamepad                    | In the game              | In the menus              |
+| -------------------------- | ------------------------ | ------------------------- |
+| Left stick                 | Walk and strafe          | Move and change a setting |
+| Right stick                | Turn                     |                           |
+| D-pad                      | Walk and turn            | Move and change a setting |
+| Right trigger, or East (B) | Fire                     | East: back, or no         |
+| South (A) or West (X)      | Use (doors, switches)    | South: select, or yes     |
+| Shoulders                  | Previous and next weapon |                           |
+| North (Y)                  | Next weapon              |                           |
+| Left trigger, held         | Run, with the d-pad      |                           |
+| Start                      | Menu                     | Close the menu            |
+| Select                     | Automap                  |                           |
+
+The letters are an Xbox pad's. The sticks are proportional: push one a
+little to creep or to aim finely, and all the way to run. When you quit,
+South or North (Y) takes you to the desktop and West to the Booster.
+
+The gamepad rumbles when you fire, land a punch or get hurt, if it can
+and its driver supports it.
+
+If the driver says that your gamepad has no sticks, South fires, East
+is use, and you hold North to run or West to strafe with the d-pad.
+
+Gamepad drivers need TOS 1.06 or later, or a program that adds a cookie
+jar to an older one. On an STE the picture updates up to 25 times a
+second with a gamepad driver loaded, because the driver needs some of
+your ST's time too.
 
 Quit Game asks where to go: **Y** returns you to the desktop and **B**
 restarts your ST into the SidecarT Booster, which saves powering off
@@ -155,11 +187,12 @@ Copy the `.whx`, `.MUS` and `GENMIDI.OP2` files into the `/doom` folder of your 
 
 ## How it works
 
-The RP2040 runs Doom on Core 0 at 400 MHz, rendering 320x200 bytes of palette indices. After every frame both cores map those through a 16-colour dither lookup and pack the ST's four bitplanes straight into the cartridge framebuffer, in the m68k's slack between one blit and the next; the m68k blits that to the ST screen every VBL. On a mono monitor the same 32,000 bytes hold a 640x400 one-bit picture instead, dithered at the full resolution, and the m68k copies it in two halves over two of the mono screen's 71 Hz VBLs. An ST without DMA sound copies in two halves too, as playing the sound effects on the YM2149 leaves too little of each VBL for the whole copy, so it shows up to 25 frames a second. Sound effects are mixed from a timer interrupt in step with the ST's VBL, so audio keeps up however long a frame takes. The same interrupt steps the music, read from the SD card a block at a time, and hands the m68k the YM2149's registers to write each VBL. Input, the palette and sound ride the cartridge bus in both directions.
+The RP2040 runs Doom on Core 0 at 400 MHz, rendering 320x200 bytes of palette indices. After every frame both cores map those through a 16-colour dither lookup and pack the ST's four bitplanes straight into the cartridge framebuffer, in the m68k's slack between one blit and the next; the m68k blits that to the ST screen every VBL. On a mono monitor the same 32,000 bytes hold a 640x400 one-bit picture instead, dithered at the full resolution, and the m68k copies it in two halves over two of the mono screen's 71 Hz VBLs. An ST without DMA sound copies in two halves too, as playing the sound effects on the YM2149 leaves too little of each VBL for the whole copy, so it shows up to 25 frames a second; so does an STE with a gamepad driver loaded, for the same reason. Sound effects are mixed from a timer interrupt in step with the ST's VBL, so audio keeps up however long a frame takes. The same interrupt steps the music, read from the SD card a block at a time, and hands the m68k the YM2149's registers to write each VBL. Input, the palette and sound ride the cartridge bus in both directions.
 
 ```
 IKBD keys + joystick       ──$FB82xx──►  demux → Doom events
-Xpad gamepad buttons       ──$FB88xx──►  hi byte, then lo at $FB8Axx
+Xpad gamepad               ──$FB96xx──►  sticks, then buttons at $FB88xx and $FB8Axx
+gamepad's motors           ◄──$FA4028──  rumble, as you fire or get hurt
 Sound chip report (_SND)   ──$FB86xx──►  picks STE DMA or YM2149
 Display report (mono?)     ──$FB90xx──►  picks 16 colours or 640x400 mono
 Screen: blit + page flip   ◄──$FA8300──  256 → 16 colours + c2p, both cores

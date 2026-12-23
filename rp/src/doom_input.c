@@ -121,39 +121,11 @@ const char *doom_input_key_name(int k) {
 }
 #endif
 
-void doom_input_poll_joystick(doom_joy_state_t *out) {
-  out->x = 0;
-  out->y = 0;
-  out->buttons = 0;
-  out->pad_present = false;
-
-  /* Port-1 ST joystick: bit0 up, bit1 down, bit2 left, bit3 right,
+bool doom_input_poll_joystick(xpadin_pad_t *out) {
+  const bool present = xpadin_get(out);
+  /* bit0 up, bit1 down, bit2 left, bit3 right, as XPAD_UP..XPAD_RIGHT;
    * bit7 fire. */
   const uint8_t st = ikbd_get_joystick();
-  if (st & 0x01u) out->y = -1;
-  if (st & 0x02u) out->y = 1;
-  if (st & 0x04u) out->x = -1;
-  if (st & 0x08u) out->x = 1;
-  if (st & 0x80u) out->buttons |= DOOM_JOYB_FIRE;
-
-  /* Xpad gamepad, when a provider on the ST is publishing one. Only bits
-   * 0..15 of the mask cross the cart bus, which is everything below. */
-  uint16_t pad;
-  if (xpadin_get(&pad)) {
-    out->pad_present = true;
-    if (pad & XPAD_UP) out->y = -1;
-    if (pad & XPAD_DOWN) out->y = 1;
-    if (pad & XPAD_LEFT) out->x = -1;
-    if (pad & XPAD_RIGHT) out->x = 1;
-    if (pad & XPAD_SOUTH) out->buttons |= DOOM_JOYB_FIRE;
-    if (pad & XPAD_EAST) out->buttons |= DOOM_JOYB_USE;
-    if (pad & XPAD_WEST) out->buttons |= DOOM_JOYB_STRAFE;
-    if (pad & XPAD_NORTH) out->buttons |= DOOM_JOYB_RUN;
-    if (pad & XPAD_TL) out->buttons |= DOOM_JOYB_PREVWEAP;
-    if (pad & XPAD_TR) out->buttons |= DOOM_JOYB_NEXTWEAP;
-    if (pad & XPAD_TL2) out->buttons |= DOOM_JOYB_STRAFE_L;
-    if (pad & XPAD_TR2) out->buttons |= DOOM_JOYB_STRAFE_R;
-    if (pad & XPAD_START) out->buttons |= DOOM_JOYB_MENU;
-    if (pad & XPAD_SELECT) out->buttons |= DOOM_JOYB_MAP;
-  }
+  out->buttons |= (uint16_t)((st & 0x0Fu) | ((st & 0x80u) ? DOOM_INPUT_FIRE : 0u));
+  return present;
 }

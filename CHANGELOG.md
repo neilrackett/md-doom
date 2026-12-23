@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.1.10 (2026-12-23)
+
+- Gamepads work, through any Xpad driver that runs from your AUTO
+  folder, such as COMpad: hold Shift as your ST powers on, then run
+  MDDOOM.TOS from the desktop's cartridge icon. MD/DOOM used to switch
+  off the serial interrupts a driver gets its data from, so the pad was
+  found and then never moved; it now leaves those and the system timer
+  running when a driver is there, as MD/MegaDrive does. On an STE the
+  picture updates up to 25 times a second with a driver loaded, which
+  leaves your ST the time to run it.
+- The gamepad's controls are the ones today's shooters use: the left
+  stick walks and strafes and the right one turns, both in proportion to
+  how far you push them, the right trigger fires, South (A) opens doors
+  and the shoulders change weapon. In the menus South selects and East
+  goes back, and they answer yes and no. See "Gamepads" in the README.
+- The gamepad rumbles when you fire, land a punch or get hurt.
+- The joystick's fire button and the right mouse button select in the
+  menus, and answer yes.
+- Choosing a skill always starts the game. If the title page's time ran
+  out at that moment, the menu closed and nothing happened.
+- The sound buffer's length is measured properly when MD/DOOM is started
+  from the desktop; it sometimes came out too short.
+
 ## v1.1.6 (2026-11-15)
 
 - A checkerboard dither, after blue noise on keypad \*: each colour is one

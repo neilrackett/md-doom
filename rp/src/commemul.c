@@ -18,7 +18,7 @@
 #include "hardware/pio.h"
 
 #define COMM_RING_BITS 10u  /* ROM3 traffic is IKBD bytes plus, once per VBL, a frame
-                              ack, a sound-capability byte and two Xpad bytes --
+                              ack, a sound-capability byte and five Xpad bytes --
                               a handful of entries per drain, so 512 slots is
                               ample headroom. Shrunk from 32K and parked in the
                               cart-region hole because main RAM is spoken

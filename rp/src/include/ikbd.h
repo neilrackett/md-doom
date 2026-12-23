@@ -67,7 +67,8 @@ void ikbd_pump(void);
 /* Latest Atari ST joystick state decoded by ikbd_pump: bit0 up,
  * bit1 down, bit2 left, bit3 right, bit7 fire. Port 1 only; the IKBD
  * reports joystick events by default and userfw.s leaves it that way.
- * Bit 7 is the same signal as the right mouse button. */
+ * Bit 7 is the same signal as the right mouse button, which is how it
+ * arrives, so it is set for either. */
 uint8_t ikbd_get_joystick(void);
 
 /* Mouse button bits as reported by ikbd_get_mouse. */

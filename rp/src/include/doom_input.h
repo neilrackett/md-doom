@@ -7,8 +7,7 @@
  *              into the key codes Doom's event queue expects (the values
  *              match doomkeys.h in the engine, so a translated key can be
  *              posted straight to D_PostEvent as ev_keydown/ev_keyup) and
- *              folds the port-1 joystick and an Xpad gamepad into one
- *              Doom-shaped joystick state.
+ *              folds the port-1 joystick and an Xpad gamepad into one pad.
  *
  * The bindings are original PC Doom's: cursor keys move and turn, Ctrl
  * fires, Space uses, Alt strafes, Shift runs, 1-7 pick weapons, Esc is
@@ -25,6 +24,7 @@
 #include <stdint.h>
 
 #include "ikbd.h"
+#include "xpadin.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,32 +75,14 @@ int doom_input_translate(uint8_t scancode);
  * digits come back as themselves; special keys by name. Never NULL. */
 const char *doom_input_key_name(int doom_key);
 
-/* Joystick / gamepad state in Doom's own shape. `x` and `y` are -1, 0
- * or 1 (right and down positive, matching ev_joystick's data2/data3
- * sign convention), `buttons` is a bit mask. The port-1 ST joystick
- * gives the four directions and DOOM_JOYB_FIRE; an Xpad gamepad, when
- * a provider is present, adds the rest. */
-#define DOOM_JOYB_FIRE     (1u << 0) /* stick fire, pad South      */
-#define DOOM_JOYB_STRAFE   (1u << 1) /* pad West                   */
-#define DOOM_JOYB_USE      (1u << 2) /* pad East                   */
-#define DOOM_JOYB_RUN      (1u << 3) /* pad North                  */
-#define DOOM_JOYB_PREVWEAP (1u << 4) /* pad left shoulder          */
-#define DOOM_JOYB_NEXTWEAP (1u << 5) /* pad right shoulder         */
-#define DOOM_JOYB_MENU     (1u << 6) /* pad Start                  */
-#define DOOM_JOYB_MAP      (1u << 7) /* pad Select / Back          */
-#define DOOM_JOYB_STRAFE_L (1u << 8) /* pad left trigger           */
-#define DOOM_JOYB_STRAFE_R (1u << 9) /* pad right trigger          */
+/* The joystick's fire, or the right mouse button (the ST cannot tell them
+ * apart), in the pad's buttons: XPAD_MODE's bit, which no pad sends. */
+#define DOOM_INPUT_FIRE 0x4000u
 
-typedef struct {
-  int8_t x;
-  int8_t y;
-  uint16_t buttons;
-  bool pad_present; /* an Xpad provider is reporting a pad */
-} doom_joy_state_t;
-
-/* Sample the joystick and gamepad. Call once per frame after
- * ikbd_pump(). */
-void doom_input_poll_joystick(doom_joy_state_t *out);
+/* The Xpad gamepad and the port-1 ST joystick as one pad: the joystick
+ * is the d-pad and DOOM_INPUT_FIRE, which is all there is without a
+ * gamepad. Returns whether there is one. Call after ikbd_pump(). */
+bool doom_input_poll_joystick(xpadin_pad_t *out);
 
 #ifdef __cplusplus
 }

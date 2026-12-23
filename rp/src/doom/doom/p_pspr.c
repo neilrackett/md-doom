@@ -36,6 +36,13 @@
 
 #include "p_pspr.h"
 
+#if MDDOOM
+/* MD/DOOM: rumble, at each shot or blow (md/i_input.c). */
+extern void I_MD_WeaponRumble(int weapon);
+#else
+#define I_MD_WeaponRumble(weapon)
+#endif
+
 #define LOWERSPEED		FRACUNIT*6
 #define RAISESPEED		FRACUNIT*6
 
@@ -480,6 +487,7 @@ A_Punch
     // turn to face target
     if (linetarget)
     {
+	I_MD_WeaponRumble (player->readyweapon); // MD/DOOM
 	S_StartObjSound (player->mo, sfx_punch);
 	mobj_full(player->mo)->angle = R_PointToAngle2 (player->mo->xy.x,
 					     player->mo->xy.y,
@@ -501,6 +509,7 @@ A_Saw
     int		damage;
     int		slope;
 
+    I_MD_WeaponRumble (player->readyweapon); // MD/DOOM
     damage = 2*(P_Random ()%10+1);
     angle = mobj_full(player->mo)->angle;
     angle += P_SubRandom() << 18;
@@ -544,6 +553,7 @@ A_Saw
 
 static void DecreaseAmmo(player_t *player, int ammonum, int amount)
 {
+    I_MD_WeaponRumble(player->readyweapon); // MD/DOOM
     if (ammonum < NUMAMMO)
     {
         player->ammo[ammonum] -= amount;

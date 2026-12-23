@@ -214,6 +214,13 @@
  * SPEAKER_ADDR in userfw.s. */
 #define CART_SPEAKER_OFFSET              (CART_SHARED_VARIABLES_OFFSET + 20)
 
+/* Shared-variable slot 6: the gamepad's rumble, a word with the strengths
+ * of the low (high byte) and high frequency motor, then a word with the
+ * VBLs it lasts (high byte) and a count that changes with each rumble
+ * asked for. The m68k passes it on to an Xpad provider that can, and
+ * stops it. Mirrored as RUMBLE_ADDR in userfw.s. */
+#define CART_RUMBLE_OFFSET               (CART_SHARED_VARIABLES_OFFSET + 24)
+
 /* APP_FREE arena starts after the audio buffer. */
 #define CART_APP_FREE_OFFSET                                                  \
   (CART_AUDIO_BUFFER_OFFSET + CART_AUDIO_BUFFER_SIZE)

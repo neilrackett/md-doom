@@ -640,6 +640,12 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     
     mousex = mousey = 0; 
 	 
+#if MDDOOM
+    /* MD/DOOM: a gamepad's sticks, in proportion (md/i_input.c). */
+    extern void I_MD_AddSticks(int *forward, int *side, short *turn);
+    I_MD_AddSticks(&forward, &side, &cmd->angleturn);
+#endif
+
     if (forward > MAXPLMOVE) 
 	forward = MAXPLMOVE; 
     else if (forward < -MAXPLMOVE) 

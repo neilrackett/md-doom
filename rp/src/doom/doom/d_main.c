@@ -635,7 +635,9 @@ void D_DoAdvanceDemo (void)
     advancedemo = false;
     usergame = false;               // no save / end game here
     paused = false;
-    gameaction = ga_nothing;
+    /* MD/DOOM: a new game chosen from the menu waits here for a tic or
+     * more, and used to be lost when the title page's time ran out. */
+    if (gameaction != ga_newgame) gameaction = ga_nothing;
 
 #if !DOOM_TINY
     // The Ultimate Doom executable changed the demo sequence to add

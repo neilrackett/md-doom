@@ -5,11 +5,13 @@
  * File: i_input.c
  * Description: Doom's input interface on the MD framework. I_GetEvent
  *              drains the cart-bus capture ring, runs the IKBD demux and
- *              posts the decoded keys as Doom events; the port-1 joystick
- *              and an Xpad gamepad are turned into key presses on their
- *              edges so the vanilla key bindings cover them too. The ST
+ *              posts the decoded keys as Doom events; the buttons of an
+ *              Xpad gamepad and the port-1 joystick are turned into key
+ *              presses on their edges, so the vanilla key bindings cover
+ *              them too, and a gamepad's sticks go into the tic command
+ *              in proportion (I_MD_AddSticks). The ST
  *              mouse is posted as a real ev_mouse once per tic, from
- *              I_MD_PostMouseEvent.
+ *              I_MD_PostMouseEvent. Shots and hits rumble the gamepad.
  */
 
 #include <string.h>
@@ -18,15 +20,19 @@
 #include "doomkeys.h"
 #include "doomtype.h"
 #include "i_input.h"
+#include "i_system.h"
 #include "m_argv.h"
 #include "m_controls.h"
 
 #include "audio.h"
+#include "cart_shared.h"
+#include "constants.h"
 #include "doom/doomstat.h"
 #include "doom_input.h"
 #include "doom_video.h"
 #include "fb.h"
 #include "ikbd.h"
+#include "pico/time.h"
 
 /* Keypad * cycles the dither mode at run time, as the DOOM Accelerator
  * did, and says so in the HUD. The key means nothing to Doom. */
@@ -91,40 +97,148 @@ static void post_key(int key, bool down) {
   D_PostEvent(&ev);
 }
 
-/* Joystick / pad state as key presses: each bit of this mask maps to one
- * Doom key, and a change of the bit posts a press or a release. */
-enum {
-  JK_UP, JK_DOWN, JK_LEFT, JK_RIGHT, JK_FIRE, JK_USE, JK_STRAFE, JK_RUN,
-  JK_MENU, JK_MAP, JK_STRAFE_L, JK_STRAFE_R, JK_COUNT
-};
-static const int s_joy_keys[JK_COUNT] = {
-    KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW,
-    KEY_RCTRL,   ' ',           KEY_RALT,      KEY_RSHIFT,
-    KEY_ESCAPE,  KEY_TAB,       ',',           '.',
-};
-static uint32_t s_joy_mask;
+/* What each button of the pad (the port-1 joystick is part of it, see
+ * doom_input.h) is as a Doom key, by its XPAD_* bit: in play, in a menu,
+ * and at a message that wants Y or N. With sticks it is laid out as
+ * shooters have it: the right trigger fires and South opens doors. East
+ * fires too, as drivers do not always know that a pad has no triggers.
+ * A pad without sticks has South to fire. At a message North and West
+ * are Y and B, the quit prompt's answers. */
+#define PAD_BUTTONS 15
+#define PAD_DIRECTIONS 4 /* the first four, up to right */
+enum { PAD_PLAY, PAD_PLAY_NO_STICKS, PAD_MENU, PAD_MESSAGE, PAD_CONTEXTS };
 
+/* Doom's previous and next weapon have no keys of their own; these are
+ * two that an ST does not have. */
+#define PAD_KEY_PREVWEAPON KEY_NUMLOCK
+#define PAD_KEY_NEXTWEAPON KEY_SCRLCK
+
+static const uint8_t s_pad_keys[PAD_CONTEXTS][PAD_BUTTONS] = {
+    /* up, down, left, right, South, East, North, West, left shoulder,
+     * right shoulder, left trigger, right trigger, Select, Start, and the
+     * joystick's fire or the right mouse button */
+    {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, ' ',
+     KEY_RCTRL, PAD_KEY_NEXTWEAPON, ' ', PAD_KEY_PREVWEAPON,
+     PAD_KEY_NEXTWEAPON, KEY_RSHIFT, KEY_RCTRL, KEY_TAB, KEY_ESCAPE,
+     KEY_RCTRL},
+    {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_RCTRL,
+     ' ', KEY_RSHIFT, KEY_RALT, PAD_KEY_PREVWEAPON, PAD_KEY_NEXTWEAPON, ' ',
+     KEY_RCTRL, KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
+    {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_ENTER,
+     KEY_BACKSPACE, 0, 0, 0, 0, 0, 0, 0, KEY_ESCAPE, KEY_ENTER},
+    {0, 0, 0, 0, 'y', 'n', 'y', 'b', 0, 0, 0, 0, 0, KEY_ESCAPE, 'y'},
+};
+
+static xpadin_pad_t s_pad;
+static uint8_t s_pad_down[PAD_BUTTONS]; /* the key each held button pressed */
+static uint32_t s_pad_repeat_us;
+
+/* A direction held in a menu presses again, for its sliders. */
+#define PAD_REPEAT_FIRST_US 400000u
+#define PAD_REPEAT_NEXT_US 125000u
+
+/* How far a stick is past its dead zone, -STICK_FULL..STICK_FULL. Full
+ * is short of the stick's 127, as the corners of a round gate are. */
+#define STICK_DEAD 28
+#define STICK_FULL 80
+
+static int stick(int v) {
+  const int a = (v < 0 ? -v : v) - STICK_DEAD;
+  if (a <= 0) return 0;
+  const int past = a < STICK_FULL ? a : STICK_FULL;
+  return v < 0 ? -past : past;
+}
+
+/* The sticks in play, from G_BuildTiccmd, in its units: the left one
+ * walks and strafes, and at full push runs, and the right one turns, with
+ * the square of the push, to aim finely near the middle. */
+void I_MD_AddSticks(int *forward, int *side, short *turn) {
+  const int x = stick(s_pad.rx);
+  *forward -= stick(s_pad.ly) * 0x32 / STICK_FULL;
+  *side += stick(s_pad.lx) * 0x28 / STICK_FULL;
+  *turn -= x * (x < 0 ? -x : x) / (STICK_FULL * STICK_FULL / 1280);
+}
+
+/* Rumble the pad: the strengths of its low and high frequency motors,
+ * 0..255, for a number of VBLs. The m68k passes it on to the driver and
+ * ends it (ufw_rumble in userfw.s). A weaker one is dropped while a
+ * stronger one lasts. COMpad takes 160 ms to send each change to its
+ * adapter, so nothing here is much shorter than that. */
+static void rumble(uint32_t low, uint32_t high, uint32_t vbls) {
+  static uint32_t s_start_us, s_length_us, s_strength;
+  static uint8_t s_count;
+  const uint32_t now = time_us_32();
+  if (now - s_start_us < s_length_us && low + high < s_strength) return;
+  s_start_us = now;
+  s_length_us = vbls * 20000u;
+  s_strength = low + high;
+  *(volatile uint32_t *)((uint8_t *)&__rom_in_ram_start__ + CART_RUMBLE_OFFSET) =
+      vbls << 24 | (uint32_t)++s_count << 16 | low << 8 | high;
+}
+
+/* The player is hurt: P_DamageMobj gives 40 and twice the damage, which
+ * it has cut to 100. */
+void I_Tactile(int on, int off, int total) {
+  (void)on; (void)off;
+  const uint32_t damage = (uint32_t)(total - 40) / 2;
+  rumble(100 + damage * 3 / 2, 50 + damage, 10 + damage / 8);
+}
+
+/* The player fires, saws or lands a punch (p_pspr.c). The chaingun, plasma
+ * rifle and chainsaw come round again before theirs is over. */
+void I_MD_WeaponRumble(int weapon) {
+  static const uint8_t kick[NUMWEAPONS][3] = {
+      {120, 60, 10},   /* fist */
+      {40, 140, 10},   /* pistol */
+      {200, 120, 12},  /* shotgun */
+      {60, 160, 10},   /* chaingun */
+      {255, 80, 16},   /* rocket launcher */
+      {30, 130, 10},   /* plasma rifle */
+      {255, 255, 25},  /* BFG */
+      {90, 140, 10},   /* chainsaw */
+      {255, 160, 14},  /* super shotgun */
+  };
+  rumble(kick[weapon][0], kick[weapon][1], kick[weapon][2]);
+}
+
+/* The buttons as key presses, on their edges. A button lets go of the
+ * key it pressed, whatever it would press by then, so closing a menu
+ * with one neither fires nor leaves a key down. */
 static void poll_joystick(void) {
-  doom_joy_state_t j;
-  doom_input_poll_joystick(&j);
-  uint32_t m = 0;
-  if (j.y < 0) m |= 1u << JK_UP;
-  if (j.y > 0) m |= 1u << JK_DOWN;
-  if (j.x < 0) m |= 1u << JK_LEFT;
-  if (j.x > 0) m |= 1u << JK_RIGHT;
-  if (j.buttons & DOOM_JOYB_FIRE) m |= 1u << JK_FIRE;
-  if (j.buttons & DOOM_JOYB_USE) m |= 1u << JK_USE;
-  if (j.buttons & DOOM_JOYB_STRAFE) m |= 1u << JK_STRAFE;
-  if (j.buttons & DOOM_JOYB_RUN) m |= 1u << JK_RUN;
-  if (j.buttons & DOOM_JOYB_MENU) m |= 1u << JK_MENU;
-  if (j.buttons & DOOM_JOYB_MAP) m |= 1u << JK_MAP;
-  if (j.buttons & DOOM_JOYB_STRAFE_L) m |= 1u << JK_STRAFE_L;
-  if (j.buttons & DOOM_JOYB_STRAFE_R) m |= 1u << JK_STRAFE_R;
-  const uint32_t changed = m ^ s_joy_mask;
-  for (int i = 0; i < JK_COUNT && changed; i++) {
-    if (changed & (1u << i)) post_key(s_joy_keys[i], (m >> i) & 1u);
+  extern int messageToPrint;
+  extern boolean messageNeedsInput;
+  const uint32_t was = s_pad.buttons;
+  doom_input_poll_joystick(&s_pad);
+  const uint32_t changed = s_pad.buttons ^ was;
+  const uint8_t *keys = s_pad_keys[!menuactive ? s_pad.sticks ? PAD_PLAY
+                                                              : PAD_PLAY_NO_STICKS
+                                   : messageToPrint && messageNeedsInput
+                                       ? PAD_MESSAGE
+                                       : PAD_MENU];
+  /* The driver gives the left stick's direction as the d-pad's too: for
+   * menus only, as in play the stick itself is used. */
+  const bool sticks = !menuactive && (stick(s_pad.lx) || stick(s_pad.ly));
+
+  for (int i = 0; i < PAD_BUTTONS; i++) {
+    if (!((changed >> i) & 1u)) continue;
+    if ((s_pad.buttons >> i) & 1u) {
+      s_pad_down[i] = sticks && i < PAD_DIRECTIONS ? 0 : keys[i];
+      post_key(s_pad_down[i], true);
+    } else {
+      const uint8_t key = s_pad_down[i];
+      s_pad_down[i] = 0;
+      /* Another button may be holding the same key. */
+      if (!memchr(s_pad_down, key, sizeof(s_pad_down))) post_key(key, false);
+    }
   }
-  s_joy_mask = m;
+
+  const uint32_t now = time_us_32();
+  if (changed) {
+    s_pad_repeat_us = now + PAD_REPEAT_FIRST_US;
+  } else if (menuactive && (int32_t)(now - s_pad_repeat_us) >= 0) {
+    s_pad_repeat_us = now + PAD_REPEAT_NEXT_US;
+    for (int i = 0; i < PAD_DIRECTIONS; i++) post_key(s_pad_down[i], true);
+  }
 }
 
 /* The ST mouse as Doom sees it: X turns, Y walks, the right button
@@ -233,4 +347,6 @@ void I_BindInputVariables(void) {}
 void I_InputInit(void) {
   /* The game owns ESC (its menu); leaving to GEM is I_Quit. */
   ikbd_set_esc_auto_exit(false);
+  key_prevweapon = PAD_KEY_PREVWEAPON;
+  key_nextweapon = PAD_KEY_NEXTWEAPON;
 }

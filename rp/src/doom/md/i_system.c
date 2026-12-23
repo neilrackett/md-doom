@@ -58,10 +58,6 @@ void I_AtExit(atexit_func_t func, boolean run_on_error) {
   (void)run_on_error;
 }
 
-void I_Tactile(int on, int off, int total) {
-  (void)on; (void)off; (void)total;
-}
-
 /* ------------------------------------------------------------------ */
 /* Zone heap                                                           */
 

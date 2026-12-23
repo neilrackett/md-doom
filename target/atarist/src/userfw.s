@@ -38,7 +38,8 @@
 ; ($134/$120/$114/$110), and ACIA ($118) handlers are stubbed to
 ; single-rte dummies and their MFP IERA/IERB bits are cleared so no
 ; MFP source can fire. Only the custom VBL handler at $70 stays
-; active.
+; active. An Xpad provider is the exception: TOS's Timer-C and serial
+; interrupts stay on for it (see .no_provider).
 ;
 ; IKBD bytes are forwarded interrupt-driven by userfw_acia_irq: on each
 ; ACIA RX interrupt it reads the byte and emits it via a cart-bus read
@@ -110,7 +111,7 @@ UFW_MONO              equ $00077F06          ; byte: 1 = ST high res (mono monit
 UFW_HALF              equ $00077F07          ; byte: $FF = mono frame half copied, rest next VBL
 UFW_YM_SEQ            equ $00077F08          ; word: last music packet written to the YM
 UFW_YM_MUSIC          equ $00077F0A          ; byte: $FF = no DMA, and the YM is the music's
-UFW_TWO_VBL           equ $00077F0B          ; byte: $FF = a frame is two VBLs (mono, or no DMA sound)
+UFW_TWO_VBL           equ $00077F0B          ; byte: $FF = a frame is two VBLs (mono, no DMA sound, or an Xpad provider)
 UFW_YM_BANK           equ $00077F0C          ; longword: the YM sample bank this VBL plays
 UFW_SP_SAVE           equ $00077F10          ; longword: the stack userfw was entered on
 UFW_PAL_LATCH        equ $00077F20          ; 32 B: the palette of the page being copied
@@ -128,6 +129,11 @@ UFW_EIGHT             equ $00077F8E          ; byte: 0, or 256 colours: EIGHT_TT
 UFW_TT                equ $00077F8F          ; byte: SNDCAP_TT on a TT, else 0
 UFW_SPK_STATE         equ $00077F90          ; byte: TT speaker setting last applied ($00 off, $FF on, $01 none yet)
 UFW_SPK_PORTA         equ $00077F91          ; byte: YM port A as TOS left it (TT: bit 6 put back on exit)
+UFW_CONTERM           equ $00077F92          ; byte: _conterm as TOS had it (Xpad provider only)
+UFW_YM_CURSOR         equ $00077F94          ; longword: userfw_ym_irq_xpad's sample cursor
+UFW_XPAD_REQ          equ $00077FC0          ; longword: the provider's request area (rumble), 0 = none
+UFW_RUMBLE            equ $00077FC4          ; longword: the last rumble the RP asked for
+UFW_RUMBLE_LEFT       equ $00077FC8          ; byte: VBLs left of it
 UFW_XPAD_HDR          equ $00077FD0          ; longword: Xpad block base, 0 = no provider
 UFW_XPAD_BUF0         equ $00077FD4          ; longword: address of pad 0 in buffer 0
 UFW_XPAD_BUF1         equ $00077FD8          ; longword: address of pad 0 in buffer 1
@@ -297,9 +303,10 @@ UFW_RAM_SIZE          equ $4000
 ; top of the program's TPA, which on a 512 KB machine is $77FF8, in the
 ; middle of the state above, and the interrupt frames pushed there
 ; overwrote UFW_SCREEN_PAGE. The build fails at the end of this file if
-; the image leaves less than UFW_STACK_SIZE.
+; the image leaves less than UFW_STACK_SIZE. An Xpad provider's handler,
+; whose needs are its own, runs on it too, inside TOS's Timer-C.
 UFW_STACK_TOP         equ (UFW_RAM_DEST + UFW_RAM_SIZE)
-UFW_STACK_SIZE        equ 512
+UFW_STACK_SIZE        equ 2048
 UFW_SCREEN_XOR       equ (UFW_SCREEN_A ^ UFW_SCREEN_B)
 
 UFW_FB_SRC            equ $00FA8300           ; FRAMEBUFFER_ADDR
@@ -385,7 +392,10 @@ MFP_VR                equ $FFFFFA17          ; vector register (high nibble = ve
 MFP_TACR              equ $FFFFFA19          ; Timer-A control register (cleared at boot for safety)
 MFP_TADR              equ $FFFFFA1F          ; Timer-A data register
 MFP_TIMERA_BIT        equ 5                  ; IERA/IMRA bit for Timer-A
-MFP_TIMERC_BIT        equ 5                  ; IERB/IMRB bit for Timer-C
+MFP_SERIAL_A          equ %01011110          ; IERA/IMRA: the USART's four sources and RS-232 RI
+MFP_SERIAL_B          equ %00100110          ; IERB/IMRB: Timer-C, RS-232 CTS and DCD
+MFP_RSR               equ $FFFFFA2B          ; USART receiver status
+MFP_UDR               equ $FFFFFA2F          ; USART data
 MFP_TBCR              equ $FFFFFA1B          ; Timer-B control register (delay-mode + prescaler)
 MFP_TBDR              equ $FFFFFA21          ; Timer-B data register (8-bit countdown)
 
@@ -505,7 +515,7 @@ UFW8_FIRST_TT         equ 40*CART_EIGHT_ROW_BYTES
 UFW8_FIRST_VGA        equ 20*CART_EIGHT_ROW_BYTES
 ; State, at the top of userfw's code window below the stack, which the
 ; image leaves free (the guard at the end of the file): 256 B, then the
-; two palettes, up to UFW_STACK_TOP - UFW_STACK_SIZE ($6F500..$6FE00).
+; two palettes, up to UFW_STACK_TOP - UFW_STACK_SIZE ($6EF00..$6F800).
 UFW8_STATE            equ (UFW_STACK_TOP-UFW_STACK_SIZE-$900)
 UFW8_SEQ              equ UFW8_STATE+0       ; word: the last part copied
 UFW8_PART             equ UFW8_STATE+2       ; word: the part under way, 0 or 1, + PART8_TO_N for a melt's new frame
@@ -630,8 +640,8 @@ STE_SND_COPY          equ 512                ; bytes copied per VBL (mult of 4)
 STE_SND_LEN_MIN       equ 320
 STE_SND_LEN_MAX       equ 512                ; must not exceed STE_SND_COPY
 ; The measurement plays this much silence once, from the start of screen
-; page A (which the first frame overwrites): one VBL to line up and four
-; timed ones at 50 Hz, the slowest rate, are ~2,500 bytes.
+; page A (which the first frame overwrites): two VBLs to line up and four
+; timed ones at 50 Hz, the slowest rate, are ~3,000 bytes.
 SND_MEASURE_BYTES     equ 4096
 SND_MEASURE_VBLS      equ 4                  ; a power of two: the result is a shift
 SND_MEASURE_SHIFT     equ 2
@@ -656,6 +666,11 @@ SNDCAP_TT             equ 2                  ; bit 1: a TT
 ; region starts), else on. Applied by ufw_speaker_apply each VBL, on a
 ; TT only.
 SPEAKER_ADDR          equ $00FA4024
+
+; The gamepad's rumble (cart_shared.h CART_RUMBLE_OFFSET, slot 6; must
+; match): a word with the low and high frequency motors' strengths, a
+; byte with the VBLs it lasts and a byte that changes with each one.
+RUMBLE_ADDR           equ $00FA4028
 
 ; Relocation heartbeat: the m68k reads (RELOC_WINDOW_BASE + protocol
 ; version) once per VBL, from the display loop and therefore only ever
@@ -703,34 +718,45 @@ SNDLEN_WINDOW_BASE    equ $FB8C00
 ; there about stcmd mounting only this folder.
     include "inc/xpad.inc"
 
+; TOS's _conterm: bit 0 key click, bit 1 key repeat, both done by its
+; Timer-C handler, which an Xpad provider keeps running.
+CONTERM               equ $484
+CONTERM_CLICK_REPEAT  equ %00000011
+
 ; Xpad report windows: the low and high bytes of pad 0's button mask,
 ; emitted every VBL as two cart-bus reads. HIGH is emitted first and the
 ; RP latches it, committing the pair when the LOW byte lands, so a ring
 ; drain that falls between the two reads can't tear the value.
 XPAD_HI_WINDOW_BASE   equ $FB8800
 XPAD_LO_WINDOW_BASE   equ $FB8A00
+; The sticks, a signed byte each: left X, left Y and right X in three
+; windows XPAD_AXIS_STEP apart, read before the buttons so that the RP
+; commits them together. All 0 from a pad with no analogue.
+XPAD_AXIS_WINDOW_BASE equ $FB9600
+XPAD_AXIS_STEP        equ $200
+XPAD_AXES             equ 3
+; The Guide button is not the game's to use: its bit tells the RP that
+; the pad has sticks (XPADIN_STICKS in xpadin.c; must match).
+XPAD_STICKS_BIT       equ 14
+; The request area, whose offsets xpad.inc leaves out: XPAD.req and, in
+; XPAD_REQ, its size, the count to raise after a change, and pad 0's
+; motors, low frequency first.
+XPAD_REQ_OFF          equ 22                 ; long
+XPAD_REQ_SIZE         equ 16                 ; word at 0, at least this
+XPAD_REQ_SEQ          equ 2                  ; byte
+XPAD_REQ_RUMBLE       equ 4                  ; two bytes
+XPAD_CAP_RUMBLE_BIT   equ 1
 
 ; XPAD_ENABLE=1 compiles the Xpad consumer in: the boot-time cookie
-; walk, the per-VBL report to the RP, and the etv_timer tick that keeps
-; an ETV-hooked provider running while userfw owns the machine.
-;
-; On by default now that there is a way for a provider to exist at all.
-; It never could before: MD/DOOM autostarts at CA_INIT bit 27, before
-; the AUTO folder, so a provider installed as a TSR was not resident
-; when the cookie walk ran and UFW_XPAD_HDR latched 0 forever. Launching
-; MDDOOM.TOS from the desktop runs the walk after AUTO instead.
-;
-; With no provider found, none of it does anything and the RP falls back
-; to the IKBD joystick, which is the standard's own fallback ladder.
+; walk, the per-VBL report to the RP, and keeping a provider running
+; while userfw owns the machine. A provider is an AUTO-folder program, so
+; it is only there when MDDOOM.TOS is started from the desktop; started
+; from the cartridge, before the AUTO folder, none is found, nothing of
+; this runs, and the RP falls back to the IKBD joystick, which is the
+; standard's own fallback ladder. 0 takes all of it out, to rule it out
+; on hardware.
     ifnd    XPAD_ENABLE
-XPAD_ENABLE           equ 0
-
-; How an ETV-hooked Xpad provider gets its tick. 1 = hand TOS's 200 Hz
-; Timer-C back when a provider was found, so TOS's own ISR calls
-; etv_timer ($400) as it always did. 0 = no tick at all: the pad will
-; not update, but everything else runs -- build it that way to prove
-; whether the tick is what is bombing.
-XPAD_TICK             equ 1
+XPAD_ENABLE           equ 1
     endc
 
 ; FORCE_NO_DMA=1 (build flag) forces detection to report "no DMA" so
@@ -986,6 +1012,9 @@ userfw:
     ; Clobbers D0/D1/D2/A0/A1 -- all reloaded by the boot code below.
     ifne    XPAD_ENABLE
     clr.l   UFW_XPAD_HDR
+    clr.l   UFW_XPAD_REQ
+    clr.l   UFW_RUMBLE
+    clr.b   UFW_RUMBLE_LEFT
     move.l  COOKIE_JAR_PTR.w, d1
     beq     .xpad_done
     movea.l d1, a0
@@ -1044,6 +1073,29 @@ userfw:
     add.l   d1, d2
     move.l  d2, UFW_XPAD_BUF1
     move.l  a1, UFW_XPAD_HDR
+    move.l  XPAD_REQ_OFF(a1), d1     ; as xpad_req() checks it
+    beq.s   .xpad_no_req
+    movea.l d1, a0
+    cmpi.w  #XPAD_REQ_SIZE, (a0)
+    blo.s   .xpad_no_req
+    move.l  a0, UFW_XPAD_REQ
+.xpad_no_req:
+    ; The provider's interrupts (.no_provider, below) cost ~1 ms a VBL,
+    ; more than a one-VBL frame has to spare: on an STE with COMpad one
+    ; VBL in seven overran, each showing the view in the status bar's
+    ; colours. So a frame is two VBLs here as well. (256 colours never
+    ; look at this: their copy is measured with the interrupts running.)
+    st      UFW_TWO_VBL
+    ; And TOS's Timer-C handler repeats and clicks keys. One held as we
+    ; start is never seen let go, as the keyboard is ours from here on,
+    ; and it would click on the YM until the ST was reset: both off, and
+    ; so is any click still sounding.
+    move.b  CONTERM.w, UFW_CONTERM
+    andi.b  #~CONTERM_CLICK_REPEAT, CONTERM.w
+    clr.l   -(sp)
+    move.w  #32, -(sp)               ; XBIOS Dosound(0): stop
+    trap    #14
+    addq.l  #6, sp
 .xpad_done:
     endc
 
@@ -1170,6 +1222,13 @@ userfw:
     ; (The MFP is already in auto-EOI mode -- set before the audio
     ; branch above -- so the handler needs no in-service ack.)
     lea     userfw_ym_irq(pc), a0
+    ifne    XPAD_ENABLE
+    tst.l   UFW_XPAD_HDR
+    beq.s   .ym_irq_set
+    move.l  #AUDIO_BUFFER_ADDR, UFW_YM_CURSOR
+    lea     userfw_ym_irq_xpad(pc), a0
+.ym_irq_set:
+    endc
     move.l  a0, VEC_TIMERA.w
     move.b  #YM_TIMER_COUNT, MFP_TADR.w
     move.b  #YM_TIMER_PRESCALER, MFP_TACR.w
@@ -1249,34 +1308,43 @@ userfw:
     bset    #MFP_ACIA_BIT, MFP_IERB.w     ; enable keyboard/MIDI ACIA IRQ
     bset    #MFP_ACIA_BIT, MFP_IMRB.w     ;         and unmask it
 
-    ; --- Give TOS's Timer-C back to an Xpad provider ---------------
-    ; A provider hooks etv_timer ($400), TOS's 200 Hz timer vector, and
-    ; tail-chains to whatever it displaced. That chain bottoms out in
-    ; TOS's own handler, which returns into TOS's Timer-C ISR and rte's
-    ; off its interrupt frame -- md-sidepad's resident block says as
-    ; much where it explains why "push orig; rts" is valid for $400.
-    ;
-    ; So the vector cannot be called by hand. Doing it from the VBL
-    ; loop, as this used to, put no interrupt frame on the stack and
-    ; bombed with 3 (address error) the first time it met a real
-    ; provider. Let the real ISR make the call instead: TCDCR is left
-    ; alone above, so Timer-C is still counting at TOS's rate and only
-    ; its enable was cleared. That also gets the rate right for free
-    ; (200 Hz, which providers divide by four) and makes A0 safe
-    ; without masking anything, because TOS's ISR saves registers.
-    ;
-    ; The cost is TOS's 200 Hz handler running during the blit, which
-    ; is the trade named when this was planned. Nothing happens at all
-    ; unless a provider was found at boot.
+    ; --- An Xpad provider keeps running ----------------------------
+    ; Two of TOS's interrupts stay on for it, as TOS had them:
+    ;   - the serial port's. COMpad reads its adapter through TOS's AUX
+    ;     input buffer, which TOS's receive interrupt fills; without it
+    ;     the pad stays for ever as it was when we started.
+    ;   - the 200 Hz Timer-C, whose handler calls etv_timer ($400),
+    ;     where a provider hooks in. It cannot be called by hand: a
+    ;     handler there may end with TOS's own, which returns into TOS's
+    ;     Timer-C handler and rte's off its interrupt frame (3 bombs
+    ;     from the VBL loop). TCDCR was left alone above, so the timer
+    ;     is still counting; userfw_timer_c passes it on to TOS.
+    ; As MD/MegaDrive does. Only with a provider: otherwise they stay
+    ; off. A5 is still UFW_SAVE; A0 may be the YM cursor by now.
     ifne    XPAD_ENABLE
-    ifne    XPAD_TICK
     tst.l   UFW_XPAD_HDR
-    beq.s   .no_timerc
-    move.l  UFW_SAVE+8, VEC_TIMERC.w      ; TOS's handler back in place
-    bset    #MFP_TIMERC_BIT, MFP_IERB.w
-    bset    #MFP_TIMERC_BIT, MFP_IMRB.w
-.no_timerc:
-    endc
+    beq.s   .no_provider
+    lea     userfw_timer_c(pc), a1
+    move.l  a1, VEC_TIMERC.w
+    move.b  24(a5), d0
+    andi.b  #MFP_SERIAL_A, d0
+    or.b    d0, MFP_IERA.w
+    move.b  26(a5), d0
+    andi.b  #MFP_SERIAL_A, d0
+    or.b    d0, MFP_IMRA.w
+    move.b  25(a5), d0
+    andi.b  #MFP_SERIAL_B, d0
+    or.b    d0, MFP_IERB.w
+    move.b  27(a5), d0
+    andi.b  #MFP_SERIAL_B, d0
+    or.b    d0, MFP_IMRB.w
+    ; A byte that came while they were off (snd_measure alone takes
+    ; ~100 ms) is still in the receiver, and its interrupt will not come
+    ; again: empty it, or nothing more may ever arrive. The provider
+    ; resynchronises past the gap.
+    tst.b   MFP_RSR.w
+    tst.b   MFP_UDR.w
+.no_provider:
     endc
 
     ; Interrupts back on (caller's level, typically $2300).
@@ -1497,7 +1565,7 @@ userfw:
     tst.b   RELOC_WINDOW_BASE+RELOC_PROTOCOL
 
 
-    ; Report pad 0's Xpad buttons to the RP, when a provider was found
+    ; Report pad 0's Xpad sticks and buttons to the RP, when a provider was found
     ; at boot. Read tear-free the way the standard prescribes: sample
     ; seq and active, copy, then recheck both -- the provider bumps seq
     ; before flipping active, so a mismatch means the copy straddled a
@@ -1520,12 +1588,29 @@ userfw:
     movea.l UFW_XPAD_BUF0, a2
 .xpad_have_buf:
     move.l  (a2), d0                     ; buttons
+    bclr    #XPAD_STICKS_BIT, d0
+    moveq   #0, d1
+    btst    #0, XPAD_PAD_FLAGS(a2)       ; XPAD_PAD_ANALOG: sticks valid?
+    beq.s   .xpad_digital
+    move.l  XPAD_PAD_LX(a2), d1          ; LX, LY, RX, RY
+    bset    #XPAD_STICKS_BIT, d0
+.xpad_digital:
     tst.b   XPAD_PAD_TYPE(a2)        ; 0 = nothing in this slot
     beq.s   .no_xpad
     cmp.b   XPAD_ACTIVE_OFF(a1), d2      ; buffer flipped under us?
     bne.s   .no_xpad
     cmp.w   XPAD_SEQ_OFF(a1), d3         ; refreshed under us?
     bne.s   .no_xpad
+    ; The sticks: the next byte of D1, from the top, each time round.
+    lea     XPAD_AXIS_WINDOW_BASE, a2
+    moveq   #0, d2
+    moveq   #XPAD_AXES-1, d3
+.xpad_axis:
+    rol.l   #8, d1
+    move.b  d1, d2
+    tst.b   (a2, d2.w)
+    lea     XPAD_AXIS_STEP(a2), a2
+    dbf     d3, .xpad_axis
     ; High byte first, low byte second -- the RP commits the pair on the
     ; low byte, so the two reads are atomic from its side.
     ; Only D1's low word indexes the window, so the high byte needs a
@@ -1540,6 +1625,7 @@ userfw:
     lea     XPAD_LO_WINDOW_BASE, a2
     tst.b   (a2, d1.w)
 .no_xpad:
+    bsr     ufw_rumble                   ; clobbers D0/A1/A2
     endc
 
     ; When DMA sound is active, refill the buffer the DMA is NOT reading
@@ -1829,6 +1915,18 @@ userfw:
 
     ; Restore TOS's VBL vector ($70 save from UFW_VBL_VEC_SAVE).
     move.l  UFW_VBL_VEC_SAVE, VBL_VECTOR.w
+
+    ifne    XPAD_ENABLE
+    tst.l   UFW_XPAD_HDR
+    beq.s   .conterm_back
+    move.b  UFW_CONTERM, CONTERM.w
+    move.l  UFW_XPAD_REQ, d1             ; and the pad still
+    beq.s   .conterm_back
+    movea.l d1, a2
+    clr.w   XPAD_REQ_RUMBLE(a2)
+    addq.b  #1, XPAD_REQ_SEQ(a2)
+.conterm_back:
+    endc
 
     ; And the caches as TOS had them. D0 carries the command: kept.
     move.l  d0, d1
@@ -2129,6 +2227,40 @@ ufw_speaker_apply:
     move.w  (sp)+, sr
 .spk_ret:
     rts
+
+; -------------------------------------------------------------------
+; ufw_rumble -- the gamepad's rumble, once a VBL. The provider keeps the
+; motors at what was last asked for, so the end of each rumble is timed
+; here, where a level loading on the RP cannot hold it up. Clobbers
+; D0/A1/A2.
+    ifne    XPAD_ENABLE
+ufw_rumble:
+    move.l  UFW_XPAD_REQ, d0
+    beq.s   .rumble_ret
+    movea.l d0, a2
+    move.l  RUMBLE_ADDR, d0
+    cmp.l   UFW_RUMBLE, d0
+    beq.s   .rumble_same
+    move.l  d0, UFW_RUMBLE
+    movea.l UFW_XPAD_HDR, a1              ; looked up each time: the pad
+    btst    #XPAD_CAP_RUMBLE_BIT, XPAD_CAPS_OFF+1(a1) ; may have changed
+    beq.s   .rumble_ret
+    lsr.w   #8, d0
+    move.b  d0, UFW_RUMBLE_LEFT
+    swap    d0
+    bra.s   .rumble_put
+.rumble_same:
+    tst.b   UFW_RUMBLE_LEFT
+    beq.s   .rumble_ret
+    subq.b  #1, UFW_RUMBLE_LEFT
+    bne.s   .rumble_ret
+    moveq   #0, d0
+.rumble_put:
+    move.w  d0, XPAD_REQ_RUMBLE(a2)
+    addq.b  #1, XPAD_REQ_SEQ(a2)          ; last: the provider looks for this
+.rumble_ret:
+    rts
+    endc
 
 ; -------------------------------------------------------------------
 ; caches_off / caches_back -- as md-xt (MD/SuperCharger) does it. A
@@ -2545,7 +2677,8 @@ snd_measure:
     move.b  #(((UFW_SCREEN_A+SND_MEASURE_BYTES)>>8)&$FF), STE_DMA_END_MID.w
     move.b  #((UFW_SCREEN_A+SND_MEASURE_BYTES)&$FF), STE_DMA_END_LO.w
     move.b  #$01, STE_DMA_CTRL.w          ; play once, no loop
-    moveq   #SND_MEASURE_VBLS, d2         ; the first VBL lines up, then N timed
+    moveq   #SND_MEASURE_VBLS+1, d2       ; the first VBL may be one already
+                                          ; pending, the next lines up, then N timed
 .vbl:
     move.w  #-1, UFW_VBL_FLAG.w
 .wait:
@@ -2562,7 +2695,7 @@ snd_measure:
     bne.s   .read                         ; the low byte carried: again
     cmpi.w  #SND_MEASURE_VBLS, d2
     bne.s   .timed
-    move.w  d0, d3                        ; where it was at the first VBL
+    move.w  d0, d3                        ; where it was when lined up
 .timed:
     dbf     d2, .vbl
     clr.b   STE_DMA_CTRL.w                ; stop
@@ -2601,7 +2734,13 @@ snd_measure:
 ; IKBD poll in FBDRV_INLINE.
 userfw_vbl:
     eori.w  #YM_BANK_BYTES, UFW_YM_BANK+2
+    ifne    XPAD_ENABLE
+    move.l  UFW_YM_BANK, UFW_YM_CURSOR
+    tst.l   UFW_XPAD_HDR             ; with a provider A0 may be its own
+    bne.s   .a0_kept                 ; (userfw_ym_irq_xpad)
+    endc
     movea.l UFW_YM_BANK, a0
+.a0_kept:
     clr.w   UFW_VBL_FLAG.w
     rte
 
@@ -2640,6 +2779,39 @@ userfw_ym_irq:
     move.b  (a0)+, YM_DATA.w               ; vB -> ch B vol
     move.b  #YM_REG_CHA_VOL, YM_SELECT.w   ; back to ch A vol reg for next fire
     rte
+
+; -------------------------------------------------------------------
+; userfw_ym_irq_xpad -- the same with an Xpad provider about. TOS's
+; Timer-C handler and the provider it calls run below IPL 6
+; (userfw_timer_c; COMpad lowers it itself), so a sample can fire inside
+; them, where A0 is theirs: taking it for the cursor would play their
+; memory and move their pointer. The cursor is UFW_YM_CURSOR instead, for
+; ~64 cycles more a fire, ~0.9 ms of a two-VBL frame's ~9 ms spare a VBL.
+    ifne    XPAD_ENABLE
+userfw_ym_irq_xpad:
+    move.l  a0, -(sp)
+    movea.l UFW_YM_CURSOR, a0
+    move.b  (a0)+, YM_DATA.w               ; vA -> ch A vol
+    move.b  #YM_REG_CHB_VOL, YM_SELECT.w
+    move.b  (a0)+, YM_DATA.w               ; vB -> ch B vol
+    move.b  #YM_REG_CHA_VOL, YM_SELECT.w
+    move.l  a0, UFW_YM_CURSOR
+    movea.l (sp)+, a0
+    rte
+
+; -------------------------------------------------------------------
+; userfw_timer_c -- with an Xpad provider only: TOS's 200 Hz Timer-C
+; handler, which calls etv_timer for the provider, at IPL 5 rather than
+; the MFP's 6. It runs for a couple of lines at a time, and at 6 it
+; would hold off the YM samples and the status bar's palette split; at 5
+; they, the DMA frame end and the ACIA are taken inside it (the MFP is
+; in auto-EOI mode, so nothing in service blocks them), and the VBL
+; still waits. TOS's handler rte's off this interrupt's frame.
+userfw_timer_c:
+    move.w  #$2500, sr
+    move.l  UFW_SAVE+8, -(sp)              ; TOS's Timer-C handler
+    rts
+    endc
 
 ; -------------------------------------------------------------------
 ; userfw_acia_irq -- keyboard/MIDI ACIA IRQ handler.

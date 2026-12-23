@@ -18,16 +18,19 @@
  * quarter of a second. */
 #define XPADIN_STALE_US 250000u
 
+/* Guide's bit in the report (XPAD_STICKS_BIT in userfw.s). */
+#define XPADIN_STICKS 0x4000u
+
+static int8_t s_axis_pending[XPADIN_AXES];
 static uint8_t s_hi_pending;
 static bool s_hi_seen;
-static uint16_t s_buttons;
+static xpadin_pad_t s_pad;
 static uint32_t s_last_us;
 static bool s_have;
 
 void xpadin_init(void) {
   s_hi_pending = 0;
   s_hi_seen = false;
-  s_buttons = 0;
   s_last_us = 0;
   s_have = false;
 }
@@ -35,6 +38,11 @@ void xpadin_init(void) {
 void __not_in_flash_func(xpadin_consume_rom3_sample)(uint16_t addr_lsb) {
   const uint16_t window = addr_lsb & XPADIN_WINDOW_MASK;
 
+  const uint32_t axis = ((uint32_t)window - XPADIN_AXIS_LO16) >> 9;
+  if (axis < XPADIN_AXES) {
+    s_axis_pending[axis] = (int8_t)addr_lsb;
+    return;
+  }
   if (window == XPADIN_HI_LO16) {
     s_hi_pending = (uint8_t)addr_lsb;
     s_hi_seen = true;
@@ -50,22 +58,22 @@ void __not_in_flash_func(xpadin_consume_rom3_sample)(uint16_t addr_lsb) {
   if (!s_hi_seen) {
     return;
   }
-  s_buttons = (uint16_t)(((uint16_t)s_hi_pending << 8) | (addr_lsb & 0xFFu));
+  const uint16_t buttons =
+      (uint16_t)(((uint16_t)s_hi_pending << 8) | (addr_lsb & 0xFFu));
+  s_pad.buttons = (uint16_t)(buttons & ~XPADIN_STICKS);
+  s_pad.sticks = (buttons & XPADIN_STICKS) != 0u;
+  s_pad.lx = s_axis_pending[0];
+  s_pad.ly = s_axis_pending[1];
+  s_pad.rx = s_axis_pending[2];
   s_hi_seen = false;
   s_last_us = time_us_32();
   s_have = true;
 }
 
-bool xpadin_get(uint16_t *buttons) {
-  if (!s_have) {
-    return false;
-  }
-  if (time_us_32() - s_last_us > XPADIN_STALE_US) {
+bool xpadin_get(xpadin_pad_t *pad) {
+  if (s_have && time_us_32() - s_last_us > XPADIN_STALE_US) {
     s_have = false;
-    return false;
   }
-  if (buttons != NULL) {
-    *buttons = s_buttons;
-  }
-  return true;
+  *pad = s_have ? s_pad : (xpadin_pad_t){0};
+  return s_have;
 }

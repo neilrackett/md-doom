@@ -196,7 +196,6 @@ static volatile uint8_t s_joy_state[2] = {0, 0};
  * port 0 then port 1, so its first follow byte is the port-0 one. */
 static uint8_t s_joy_pending = 0;
 
-uint8_t ikbd_get_joystick(void) { return s_joy_state[1]; }
 
 /* Mouse support. The IKBD reports relative mouse packets by default
  * and userfw.s leaves it that way (it must: selecting joystick event
@@ -218,6 +217,11 @@ static void mouse_accumulate(int16_t *acc, int8_t delta) {
   if (v > IKBD_MOUSE_DELTA_CLAMP) v = IKBD_MOUSE_DELTA_CLAMP;
   if (v < -IKBD_MOUSE_DELTA_CLAMP) v = -IKBD_MOUSE_DELTA_CLAMP;
   *acc = (int16_t)v;
+}
+
+uint8_t ikbd_get_joystick(void) {
+  return (uint8_t)(s_joy_state[1] |
+                   ((s_mouse_buttons & IKBD_MOUSE_BTN_RIGHT) ? 0x80u : 0u));
 }
 
 void ikbd_get_mouse(int16_t *dx, int16_t *dy, uint8_t *buttons) {

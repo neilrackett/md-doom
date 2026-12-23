@@ -57,7 +57,7 @@ doom_video_set_dither(mode);
 doom_video_publish();                    // LUT + c2p + VBL-synced hand-off
 // input: doom_input.h
 int key = doom_input_translate(scancode);   // doomkeys.h value or 0
-doom_input_poll_joystick(&joy);             // x, y, buttons, pad_present
+doom_input_poll_joystick(&pad);             // XPAD_* buttons, lx, ly, rx; true with a gamepad
 // sound: doom_sound.h
 int ch = doom_sound_start(pcm8, len, rate_hz, vol127, sep255);
 doom_sound_fill(buf, bytes);             // the audio_set_fill_callback target

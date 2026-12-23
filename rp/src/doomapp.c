@@ -33,6 +33,7 @@
 #include "pack.h"
 #include "pico/stdlib.h"
 #include "pico/time.h"
+#include "xpad.h"
 
 
 /* Pens used for the overlay text. The test palette below puts a
@@ -228,9 +229,9 @@ void doomapp_render_frame(void) {
   char num[12];
 
   /* Joystick / pad: fire on the rising edge only. */
-  doom_joy_state_t joy;
-  doom_input_poll_joystick(&joy);
-  const bool fire = (joy.buttons & DOOM_JOYB_FIRE) != 0;
+  xpadin_pad_t joy;
+  const bool pad_present = doom_input_poll_joystick(&joy);
+  const bool fire = (joy.buttons & (XPAD_SOUTH | DOOM_INPUT_FIRE)) != 0;
   if (fire && !s_fire_held) play_blip();
   s_fire_held = fire;
 
@@ -270,14 +271,14 @@ void doomapp_render_frame(void) {
   if (s_last_key) font_print(s_last_key_down ? " DOWN" : " UP");
   font_set_color(PEN_GREY);
   font_move(124, 22);
-  font_print(joy.pad_present ? "PAD " : "JOY ");
+  font_print(pad_present ? "PAD " : "JOY ");
   font_set_color(PEN_WHITE);
-  font_print(joy.x < 0 ? "L" : joy.x > 0 ? "R" : "-");
-  font_print(joy.y < 0 ? "U" : joy.y > 0 ? "D" : "-");
-  font_print((joy.buttons & DOOM_JOYB_FIRE) ? " FIRE" : "");
-  font_print((joy.buttons & DOOM_JOYB_USE) ? " USE" : "");
-  font_print((joy.buttons & DOOM_JOYB_STRAFE) ? " STRAFE" : "");
-  font_print((joy.buttons & DOOM_JOYB_RUN) ? " RUN" : "");
+  font_print((joy.buttons & XPAD_LEFT) ? "L" : (joy.buttons & XPAD_RIGHT) ? "R" : "-");
+  font_print((joy.buttons & XPAD_UP) ? "U" : (joy.buttons & XPAD_DOWN) ? "D" : "-");
+  font_print((joy.buttons & XPAD_SOUTH) ? " SOUTH" : "");
+  font_print((joy.buttons & XPAD_EAST) ? " EAST" : "");
+  font_print((joy.buttons & XPAD_WEST) ? " WEST" : "");
+  font_print((joy.buttons & XPAD_NORTH) ? " NORTH" : "");
 
   font_set_color(PEN_GREY);
   font_move(4, 32);
