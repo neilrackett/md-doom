@@ -60,11 +60,11 @@ What's different from the PC (Hexen needs a good deal more memory than Doom, so 
 
 ## Installation
 
-You can install the games from the official [SidecarTridge Multi-device store](https://md-store.sidecartridge.com/#atari-st) using the Booster web app, or manually if you prefer. Either way you'll need to download the level packs from the [releases page](https://github.com/neilrackett/md-doom/releases) and copy them to your SD card.
+You can install the games from the official [SidecarTridge Multi-device store](https://md-store.sidecartridge.com/#atari-st) using the Booster web app, or manually if you prefer. Either way you'll need to download the level packs from the [releases page](https://neilrackett.com/atarist/md-doom) and copy them to your SD card.
 
 ### Manual installation
 
-1. Download the `.uf2`, the `.json` and the level packs of each game you want from the [releases page](https://github.com/neilrackett/md-doom/releases). The `.json` has the game's name in it, and the `.uf2` with the same file name goes with it.
+1. Download the `.uf2`, the `.json` and the level packs of each game you want from the [releases page](https://neilrackett.com/atarist/md-doom). The `.json` has the game's name in it, and the `.uf2` with the same file name goes with it.
 2. Copy the `.uf2` and `.json` into the `/apps` folder of your SidecarT's microSD card.
 3. Extract the `doom`, `heretic` or `hexen` folder from the level packs' `.zip` file and copy it to the root of your SD card.
 4. On the Booster screen, press ESC for the app list and select the game.
@@ -87,7 +87,7 @@ The games need a fixed region of memory for their screens. Started from the desk
 
 ### Using a gamepad
 
-Gamepads need an [Xpad](https://github.com/neilrackett/atarist-xpad) driver that runs from your AUTO folder, such as [COMpad](https://github.com/neilrackett/pico-compad)'s `COMPAD.PRG`, and TOS 1.06 or later (or a program that adds a cookie jar to an older one). The driver has to be loaded first, so [start the game from the desktop](#starting-from-the-desktop).
+Gamepads need an [Xpad](https://neilrackett.com/atarist/atarist-xpad) driver that runs from your AUTO folder, such as [COMpad](https://neilrackett.com/atarist/pico-compad)'s `COMPAD.PRG`, and TOS 1.06 or later (or a program that adds a cookie jar to an older one). The driver has to be loaded first, so [start the game from the desktop](#starting-from-the-desktop).
 
 The sticks are proportional, and the gamepad rumbles when you fire, land a punch or get hurt, if it can and its driver supports it. On an STE the picture updates up to 25 times a second with a driver loaded, because it needs some of your ST's time too.
 
@@ -266,7 +266,7 @@ Flash and RAM are both nearly full; `AGENTS.md` has the budgets, the architectur
 
 ### Running it on your computer
 
-You can also run the games on your Mac or Linux PC, no SidecarT required, using [EmuMD](https://github.com/neilrackett/emumd) in the `emu/emumd` submodule. It builds the firmware for your computer and runs it in a version of [Hatari](https://www.hatari-emu.org) with a Multi-device on its cartridge port, with a folder standing in for the microSD card. You'll need the tools in [EmuMD's README](https://github.com/neilrackett/emumd#getting-started) and the [level packs](#level-packs) in `emu/sd/doom`, `emu/sd/heretic` or `emu/sd/hexen`, then:
+You can also run the games on your Mac or Linux PC, no SidecarT required, using [EmuMD](https://neilrackett.com/atarist/emumd) in the `emu/emumd` submodule. It builds the firmware for your computer and runs it in a version of [Hatari](https://www.hatari-emu.org) with a Multi-device on its cartridge port, with a folder standing in for the microSD card. You'll need the tools in [EmuMD's README](https://neilrackett.com/atarist/emumd#getting-started) and the [level packs](#level-packs) in `emu/sd/doom`, `emu/sd/heretic` or `emu/sd/hexen`, then:
 
 ```bash
 emu/emumd/tools/mdfw hatari            # once: builds EmuMD's Hatari, downloads EmuTOS
@@ -294,6 +294,6 @@ For more on coding for the SidecarT, [the docs are here](https://docs.sidecartri
 
 ## License
 
-Source code is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for the full text. The vendored engine and games (`rp/src/doom/`) keep their own licences: GPLv2 for the Chocolate Doom code and BSD-3-Clause for the RP2040-specific parts, with the files altered for this port marked as such. [Xpad](https://github.com/neilrackett/atarist-xpad), included as the `lib/xpad` submodule, is BSD-2-Clause.
+Source code is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for the full text. The vendored engine and games (`rp/src/doom/`) keep their own licences: GPLv2 for the Chocolate Doom code and BSD-3-Clause for the RP2040-specific parts, with the files altered for this port marked as such. [Xpad](https://neilrackett.com/atarist/atarist-xpad), included as the `lib/xpad` submodule, is BSD-2-Clause.
 
 No game data is included in this repository. Doom is a trademark of id Software, and Heretic and Hexen are trademarks of their respective owners.
