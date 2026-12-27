@@ -289,8 +289,7 @@ For more on coding for the SidecarT, [the docs are here](https://docs.sidecartri
 ## Thanks
 
 - Graham Sanderson, for [rp2040-doom](https://github.com/kilograham/rp2040-doom), whose engine and renderer made all of this possible
-- The [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom) team, whose Heretic and Hexen ours are built from
-- Jonas Eschenburg, whose [STDOOM](https://github.com/indyjo/STDOOM) colour palette MD/DOOM started out with
+- The [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom) team, whose Heretic and Hexen ours are based on
 
 ## License
 
