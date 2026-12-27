@@ -34,8 +34,12 @@
 
 #include "config.h"
 #include "d_event.h"
+#if HEXEN
+#include "hexen/hx_c.h"
+#else
 #include "doom/doomstat.h"
 #include "doom/r_data.h"
+#endif
 #include "doomtype.h"
 #include "i_input.h"
 #include "i_system.h"
@@ -128,6 +132,13 @@ static void apply_palette(int pal) {
     memcpy(page, src, sizeof(page));
   } else {
     int mul, r0, g0, b0;
+#if HEXEN
+    /* MD/Hexen: pain and bonuses are Doom's, the rest its own. */
+    int rgb[3];
+    if (HX_PaletteTint(pal, &mul, rgb)) {
+      r0 = rgb[0]; g0 = rgb[1]; b0 = rgb[2];
+    } else
+#endif
     if (pal < 9) {
       mul = pal * 65536 / 9;
       r0 = 255; g0 = b0 = 0;
@@ -203,7 +214,11 @@ void I_MD_PresentFrame(void) {
     next_pal = -1;
   }
 
+#if HEXEN
+  doom_video_set_status_bar(HX_BarShown());
+#else
   doom_video_set_status_bar(gamestate == GS_LEVEL && viewheight < SCREENHEIGHT);
+#endif
 
   if (wipe_pending) {
     /* The last published frame melts into this one. Blocks for the
@@ -235,6 +250,10 @@ void I_MD_PresentFrame(void) {
 
   /* The next stretch of the song from the SD card (i_mdmusic.c). */
   I_MD_MusicPump();
+#if HEXEN
+  extern void I_MD_SoundPump(void);
+  I_MD_SoundPump(); /* and of the sounds */
+#endif
 }
 
 void I_InitGraphics(void) {

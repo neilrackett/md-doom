@@ -22,16 +22,21 @@ if(NOT RP2040_DOOM_SRC)
   message(FATAL_ERROR "Set -DRP2040_DOOM_SRC=/path/to/rp2040-doom/src")
 endif()
 set(SRC ${RP2040_DOOM_SRC})
-add_executable(whd_gen
-  ${SRC}/whd_gen/whd_gen.cpp ${SRC}/whd_gen/wad.cpp ${SRC}/whd_gen/mus2seq.cpp
+set(WHD_GEN_COMMON
+  ${SRC}/whd_gen/wad.cpp ${SRC}/whd_gen/mus2seq.cpp
   ${SRC}/whd_gen/huff.cpp ${SRC}/whd_gen/lodepng.cpp ${SRC}/whd_gen/compress_mus.cpp
   ${SRC}/tiny_huff.c ${SRC}/musx_decoder.c ${SRC}/image_decoder.c ${SRC}/adpcm-xq/adpcm-lib.c)
-target_compile_definitions(whd_gen PRIVATE IS_WHD_GEN=1)
+add_executable(whd_gen ${SRC}/whd_gen/whd_gen.cpp ${WHD_GEN_COMMON})
+# The same compressors with Hexen's names and maps (see whd_gen_hexen.cpp).
+add_executable(whd_gen_hexen whd_gen_hexen.cpp ${WHD_GEN_COMMON})
+foreach(TOOL whd_gen whd_gen_hexen)
+target_compile_definitions(${TOOL} PRIVATE IS_WHD_GEN=1)
 # Recent clang rejects upstream's `x.template f()` on non-templates; it is
 # harmless, so silence it (and the deprecation noise) rather than patch
 # the checkout.
-target_compile_options(whd_gen PRIVATE -w -Wno-missing-template-arg-list-after-template-kw)
+target_compile_options(${TOOL} PRIVATE -w -Wno-missing-template-arg-list-after-template-kw)
 # And recent GCC no longer brings in <cstdint> with the other headers,
 # which upstream relied on for uint8_t and INT32_MAX.
-target_compile_options(whd_gen PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include cstdint>)
-target_include_directories(whd_gen PRIVATE ${SRC}/whd_gen ${SRC} ${SRC}/doom ${SRC}/adpcm-xq)
+target_compile_options(${TOOL} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include cstdint>)
+target_include_directories(${TOOL} PRIVATE ${SRC}/whd_gen ${SRC} ${SRC}/doom ${SRC}/adpcm-xq)
+endforeach()

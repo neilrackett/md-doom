@@ -1,10 +1,13 @@
 name: Release
 
-# Rolling release: build with make, and the SD card data with make packs,
-# tag the version, move the lightweight "latest" tag to this commit, and
-# replace the firmware and the data on the existing "latest" release. The
-# release's title and body are left exactly as they are: gh release
-# upload touches assets only.
+# Rolling release of both games, MD/DOOM and MD/Hexen: build them with make,
+# and their SD card data with make packs, tag the version, move the
+# lightweight "latest" tag to this commit, and replace the firmware and the
+# data on the existing "latest" release. The release's title and body are
+# left exactly as they are: gh release upload touches assets only.
+#
+# The version that is tagged is MD/DOOM's (version-doom.txt). MD/Hexen has
+# its own (version-hexen.txt), which is not.
 
 on:
   # Anything landing on main is a release: a merge, or a direct push,
@@ -15,13 +18,14 @@ on:
     branches:
       - main
     # Documentation and the EmuMD host build (emu/, including the
-    # submodule, and mdfw.ini) are not part of the firmware, so a change
+    # submodule, mdfw.ini and hexen.ini) are not part of the firmware, so a change
     # to nothing else does not need building. Keep this list the same in
     # pr.yml and release.yml.
     paths-ignore:
       - '**.md'
       - 'emu/**'
       - 'mdfw.ini'
+      - 'hexen.ini'
   workflow_dispatch:
 
 permissions:
@@ -44,12 +48,15 @@ jobs:
     # manual dispatch from some other branch tagging and releasing it.
     if: github.ref == 'refs/heads/main'
     steps:
-    - name: Check the APP_UUID_KEY secret is set
-      # Without it, make would quietly fall back to the sample UUID and
+    - name: Check the UUID secrets are set
+      # Without them, make would quietly fall back to the sample UUID and
       # release under the wrong name. Fail here, before the toolchains.
       env:
-        APP_UUID_KEY: ${{ secrets.APP_UUID_KEY }}
-      run: test -n "$APP_UUID_KEY" || { echo "The APP_UUID_KEY secret is not set."; exit 1; }
+        DOOM_UUID: ${{ secrets.APP_UUID_KEY }}
+        HEXEN_UUID: ${{ secrets.HEXEN_APP_UUID_KEY }}
+      run: |
+        test -n "$DOOM_UUID" || { echo "The APP_UUID_KEY secret is not set."; exit 1; }
+        test -n "$HEXEN_UUID" || { echo "The HEXEN_APP_UUID_KEY secret is not set."; exit 1; }
 
     - name: Checkout the code
       uses: actions/checkout@v4
@@ -81,8 +88,8 @@ jobs:
     - name: Install AtariST Toolkit Docker image
       # Track the latest installer, not v1.0.0. The stcmd that v1.0.0
       # generates takes the Docker image tag from the ambient $VERSION,
-      # and build.sh exports VERSION from version.txt, so CI went looking
-      # for an image tagged with the app's own version and every release
+      # and build.sh exports VERSION from the version file, so CI went
+      # looking for an image tagged with the app's own version and every release
       # run died with "manifest unknown". Newer installers read
       # STCMD_IMAGE_TAG instead, so there is nothing left to collide, and
       # they honour STCMD_NO_TTY (which build.sh already sets on every
@@ -91,34 +98,41 @@ jobs:
       # default to :latest.
       run: curl -sL https://github.com/sidecartridge/atarist-toolkit-docker/releases/latest/download/install_atarist_toolkit_docker.sh | bash
 
-    - name: Build
-      # The Makefile skips the version bump, so this builds exactly what
-      # the tree says. The app UUID comes from the APP_UUID_KEY secret;
-      # uuid.txt is deliberately not committed.
-      env:
-        APP_UUID_KEY: ${{ secrets.APP_UUID_KEY }}
-      run: make
-
-    - name: Cache the shareware WAD
-      # tools/build_data.sh fetches DOOM1.WAD from ataritt-doom's release
-      # and checks it against the checksum it pins (fetching it again if
-      # that ever changes), so the cache only saves the download.
+    - name: Cache the WADs
+      # tools/build_data.sh fetches DOOM1.WAD from ataritt-doom's release,
+      # and the Hexen demo's HEXEN.WAD from an idgames mirror, and checks
+      # each against the checksum it pins (fetching it again if that ever
+      # changes), so the cache only saves the downloads.
       uses: actions/cache@v4
       with:
-        path: build/data/DOOM1.WAD
-        key: doom1-wad-v1.9-shareware
+        path: |
+          build/data/DOOM1.WAD
+          build/data/HEXEN.WAD
+        key: doom1-wad-v1.9-shareware-hexen-wad-demo
+
+    - name: Build both games
+      # Into dist/doom and dist/hexen. The Makefile skips the version bump,
+      # so this builds exactly what the tree says. The app UUIDs come from
+      # the secrets; the uuid-*.txt files are deliberately not committed.
+      env:
+        APP_UUID_KEY: ${{ secrets.APP_UUID_KEY }}
+        HEXEN_APP_UUID_KEY: ${{ secrets.HEXEN_APP_UUID_KEY }}
+      run: make
 
     - name: Build the level packs and music
-      # The SD card data, as dist/mddoom-level-packs.zip: the level packs
-      # and the songs, built from the shareware WAD with whd_gen from
+      # The SD card data, as dist/doom/mddoom-level-packs.zip and
+      # dist/hexen/mdhexen-level-packs.zip: the level packs and the songs,
+      # built from the shareware and demo WADs with whd_gen from
       # rp2040-doom at the commit tools/build_data.sh pins. After the
-      # firmware, as build.sh empties dist/. A pack too big for
+      # firmware, as build.sh empties those folders. A pack too big for
       # PACK_FLASH (memmap_rp.ld) fails the run here.
-      run: make packs
+      run: |
+        make packs
+        HEXEN=1 make packs
 
     - name: Tag the version and move latest
       run: |
-        VERSION=$(tr -d '\r\n' < version.txt)
+        VERSION=$(tr -d '\r\n' < version-doom.txt)
         if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
           echo "Tag $VERSION already exists; leaving it where it is."
         else
@@ -130,9 +144,15 @@ jobs:
     - name: Replace the firmware and data on the latest release
       env:
         GH_TOKEN: ${{ github.token }}
-        UUID: ${{ secrets.APP_UUID_KEY }}
+        DOOM_UUID: ${{ secrets.APP_UUID_KEY }}
+        HEXEN_UUID: ${{ secrets.HEXEN_APP_UUID_KEY }}
       run: |
-        VERSION=$(tr -d '\r\n' < version.txt)
-        cp "dist/$UUID-$VERSION.uf2" "dist/$UUID.uf2"
-        gh release upload latest "dist/$UUID.uf2" "dist/$UUID.json" \
-          dist/mddoom-level-packs.zip --clobber
+        DOOM_VERSION=$(tr -d '\r\n' < version-doom.txt)
+        HEXEN_VERSION=$(tr -d '\r\n' < version-hexen.txt)
+        cp "dist/doom/$DOOM_UUID-$DOOM_VERSION.uf2" "dist/doom/$DOOM_UUID.uf2"
+        cp "dist/hexen/$HEXEN_UUID-$HEXEN_VERSION.uf2" "dist/hexen/$HEXEN_UUID.uf2"
+        gh release upload latest \
+          "dist/doom/$DOOM_UUID.uf2" "dist/doom/$DOOM_UUID.json" \
+          dist/doom/mddoom-level-packs.zip \
+          "dist/hexen/$HEXEN_UUID.uf2" "dist/hexen/$HEXEN_UUID.json" \
+          dist/hexen/mdhexen-level-packs.zip --clobber

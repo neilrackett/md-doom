@@ -43,7 +43,11 @@ DEBUG_MODE = 1
 # an STE without a plain ST. Override on the make command line (build.sh
 # passes FORCE_NO_DMA through).
 FORCE_NO_DMA ?= 0
-VASMFLAGS=-Faout -quiet -x -m68000 -spaces -showopt -devpac -D_DEBUG=$(DEBUG_MODE) -DFORCE_NO_DMA=$(FORCE_NO_DMA) -DGEMDOS_DATE=$(GEMDOS_DATE_FORMATTED) -DGEMDOS_TIME=$(GEMDOS_TIME_FORMATTED) -DVERSION_MAJOR=\"$(VERSION_MAJOR)\" -DVERSION_MINOR=\"$(VERSION_MINOR)\" -DVERSION_PATCH=\"$(VERSION_PATCH)\"
+# HEXEN=1 builds it for MD/Hexen: only its names differ. build.sh passes
+# this one through too.
+HEXEN ?= 0
+GAME = $(if $(filter 1,$(HEXEN)),MD/Hexen,MD/DOOM)
+VASMFLAGS=-Faout -quiet -x -m68000 -spaces -showopt -devpac -D_DEBUG=$(DEBUG_MODE) -DFORCE_NO_DMA=$(FORCE_NO_DMA) -DHEXEN=$(HEXEN) -DGEMDOS_DATE=$(GEMDOS_DATE_FORMATTED) -DGEMDOS_TIME=$(GEMDOS_TIME_FORMATTED) -DVERSION_MAJOR=\"$(VERSION_MAJOR)\" -DVERSION_MINOR=\"$(VERSION_MINOR)\" -DVERSION_PATCH=\"$(VERSION_PATCH)\"
 VASM = vasm
 VLINK =  vlink
 LINKER_SCRIPT = $(SOURCES_DIR)/userfw.ld
@@ -66,7 +70,7 @@ clean-compile : clean main.o userfw.o
 # above, which vasm will not concatenate inside a dc.b, so the banner the
 # user reads always matches the build. Same arrangement as MD/Net.
 main.o: prepare
-	printf 'banner_txt:\tdc.b "MD/DOOM $(VERSION) (c)2026 Neil Rackett",13,10\n\tdc.b "GPLv3 neilrackett.com/atarist",13,10,0\n\teven\n' > $(SOURCES_DIR)/version.inc
+	printf 'banner_txt:\tdc.b "$(GAME) $(VERSION) (c)2026 Neil Rackett",13,10\n\tdc.b "GPLv3 neilrackett.com/atarist",13,10,0\n\teven\n' > $(SOURCES_DIR)/version.inc
 	$(VASM) $(VASMFLAGS) $(SOURCES_DIR)/main.s -o $(BUILD_DIR)/main.o
 
 userfw.o: prepare

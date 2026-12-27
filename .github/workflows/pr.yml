@@ -1,8 +1,8 @@
 name: PR
 
 # Does it build? That is the whole job. This runs the same `make` and
-# `make packs` as release.yml, so a PR that would break the release (a
-# level pack too big to load, say) fails here instead,
+# `make packs` as release.yml, for both games, so a PR that would break
+# the release (a level pack too big to load, say) fails here instead,
 # but it tags nothing, publishes nothing and keeps no artifacts. There
 # is no host test suite in this repo -- verification is a build, a UF2
 # that boots and the serial log; see AGENTS.md.
@@ -12,13 +12,14 @@ on:
     branches:
       - main
     # Documentation and the EmuMD host build (emu/, including the
-    # submodule, and mdfw.ini) are not part of the firmware, so a change
+    # submodule, mdfw.ini and hexen.ini) are not part of the firmware, so a change
     # to nothing else does not need building. Keep this list the same in
     # pr.yml and release.yml.
     paths-ignore:
       - '**.md'
       - 'emu/**'
       - 'mdfw.ini'
+      - 'hexen.ini'
 
 # Read-only: this workflow runs code from a contributor's branch, so it
 # gets nothing it does not need. release.yml holds the write token.
@@ -64,28 +65,34 @@ jobs:
     - name: Install AtariST Toolkit Docker image
       # Latest, for the same reason release.yml tracks it: the v1.0.0
       # installer's stcmd takes the image tag from the ambient $VERSION,
-      # which build.sh exports from version.txt, so it went looking for
-      # an image named after the app's own version and never found one.
+      # which build.sh exports from the version file, so it went looking
+      # for an image named after the app's own version and never found one.
       run: curl -sL https://github.com/sidecartridge/atarist-toolkit-docker/releases/latest/download/install_atarist_toolkit_docker.sh | bash
 
-    - name: Build
-      # No APP_UUID_KEY on purpose. The Makefile falls back to the sample
-      # UUID, which is all a build check needs, and it keeps this working
-      # for pull requests from forks, where secrets are not available.
-      run: make
-
-    - name: Cache the shareware WAD
-      # tools/build_data.sh fetches DOOM1.WAD from ataritt-doom's release
-      # and checks it against the checksum it pins (fetching it again if
-      # that ever changes), so the cache only saves the download.
+    - name: Cache the WADs
+      # tools/build_data.sh fetches DOOM1.WAD from ataritt-doom's release,
+      # and the Hexen demo's HEXEN.WAD from an idgames mirror, and checks
+      # each against the checksum it pins (fetching it again if that ever
+      # changes), so the cache only saves the downloads.
       uses: actions/cache@v4
       with:
-        path: build/data/DOOM1.WAD
-        key: doom1-wad-v1.9-shareware
+        path: |
+          build/data/DOOM1.WAD
+          build/data/HEXEN.WAD
+        key: doom1-wad-v1.9-shareware-hexen-wad-demo
+
+    - name: Build both games
+      # No UUIDs on purpose. The Makefile falls back to the sample UUID,
+      # which is all a build check needs, and it keeps this working for
+      # pull requests from forks, where secrets are not available.
+      run: make
 
     - name: Build the level packs and music
       # The SD card data, as release.yml builds it (but publishes nothing
-      # from here): the level packs and the songs, from the shareware WAD
-      # with whd_gen from rp2040-doom at the commit tools/build_data.sh
-      # pins. A pack too big for PACK_FLASH (memmap_rp.ld) fails the run.
-      run: make packs
+      # from here): the level packs and the songs, from the shareware and
+      # demo WADs with whd_gen from rp2040-doom at the commit
+      # tools/build_data.sh pins. A pack too big for PACK_FLASH
+      # (memmap_rp.ld) fails the run.
+      run: |
+        make packs
+        HEXEN=1 make packs

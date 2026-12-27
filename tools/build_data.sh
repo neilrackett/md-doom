@@ -8,23 +8,43 @@
 # Build the SD card data -- the level packs and the music -- and zip them
 # as the release ships them, under doom/:
 #
-#   tools/build_data.sh [OUT.zip]     (default dist/mddoom-level-packs.zip)
+#   tools/build_data.sh [OUT.zip]     (default dist/doom/mddoom-level-packs.zip)
+#
+# or, with HEXEN=1, MD/Hexen's, under hexen/
+# (dist/hexen/mdhexen-level-packs.zip).
 #
 # Everything it needs it fetches into build/data, pinned: the shareware
-# DOOM1.WAD by its checksum, and whd_gen's source (rp2040-doom, which
-# MD/DOOM does not vendor; see tools/whd_gen) by its commit. The same
-# inputs give byte-identical packs. DOOM1_WAD=path uses a WAD you have,
-# if it is that one. `make packs` runs this; so does the release.
+# DOOM1.WAD, or the HEXEN.WAD of Hexen's demo, by its checksum, and
+# whd_gen's source (rp2040-doom, which MD/DOOM does not vendor; see
+# tools/whd_gen) by its commit. The same inputs give byte-identical packs.
+# DOOM1_WAD=path or HEXEN_WAD=path uses a WAD you have, if it is that one.
+# `make packs` runs this; so does the release.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$ROOT/build/data
-OUT=${1:-$ROOT/dist/mddoom-level-packs.zip}
-
-# The shareware DOOM1.WAD, v1.9 (4,196,020 bytes), from ataritt-doom's
-# release, whose own workflow never replaces it.
-WAD_URL=https://github.com/neilrackett/ataritt-doom/releases/download/latest/DOOM1.WAD
-WAD_SHA256=1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771
+HEXEN=${HEXEN:-0}
+if [ "$HEXEN" = 1 ]; then
+    GAME=hexen
+    WAD_NAME=HEXEN.WAD
+    WAD=${HEXEN_WAD:-$WORK/$WAD_NAME}
+    # The 4-level demo's, as re-released on 18 October 1995 (10,644,136
+    # bytes), from id's own zip in the idgames archive: any mirror will do.
+    WAD_URLS="https://www.gamers.org/pub/idgames/idstuff/hexen/hexndemo.zip
+        https://mirrors.lug.mtu.edu/idgames/idstuff/hexen/hexndemo.zip
+        https://youfailit.net/pub/idgames/idstuff/hexen/hexndemo.zip
+        https://ftp.fu-berlin.de/pc/games/idgames/idstuff/hexen/hexndemo.zip"
+    WAD_SHA256=c26d6e5ca01039d40f9e53fbc15a242616c633f4bbc0fca0b3f73b871101311d
+else
+    GAME=doom
+    WAD_NAME=DOOM1.WAD
+    WAD=${DOOM1_WAD:-$WORK/$WAD_NAME}
+    # The shareware one, v1.9 (4,196,020 bytes), from ataritt-doom's
+    # release, whose own workflow never replaces it.
+    WAD_URLS=https://github.com/neilrackett/ataritt-doom/releases/download/latest/DOOM1.WAD
+    WAD_SHA256=1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771
+fi
+OUT=${1:-$ROOT/dist/$GAME/md$GAME-level-packs.zip}
 # whd_gen's source.
 RP2040_DOOM_URL=https://github.com/kilograham/rp2040-doom.git
 RP2040_DOOM_COMMIT=29a453c980918a03e40fc8b69b024e7a3bdb5dc2
@@ -35,13 +55,28 @@ sha256() {
 
 mkdir -p "$WORK"
 
-WAD=${DOOM1_WAD:-$WORK/DOOM1.WAD}
-if [ -z "${DOOM1_WAD:-}" ] && { [ ! -f "$WAD" ] || [ "$(sha256 "$WAD")" != "$WAD_SHA256" ]; }; then
-    echo "Fetching DOOM1.WAD"
-    curl -fsSL -o "$WAD" "$WAD_URL"
+have_wad() {
+    [ -f "$WAD" ] && [ "$(sha256 "$WAD")" = "$WAD_SHA256" ]
+}
+
+if [ "$WAD" = "$WORK/$WAD_NAME" ] && ! have_wad; then
+    echo "Fetching $WAD_NAME"
+    for url in $WAD_URLS; do
+        case $url in
+        *.zip)
+            curl -fsSL --connect-timeout 20 --max-time 120 -o "$WORK/wad.zip" "$url" &&
+                python3 -m zipfile -e "$WORK/wad.zip" "$WORK/wad" &&
+                mv "$WORK/wad/$WAD_NAME" "$WAD" || true
+            rm -rf "$WORK/wad.zip" "$WORK/wad"
+            ;;
+        *) curl -fsSL -o "$WAD" "$url" || true ;;
+        esac
+        have_wad && break
+        echo "Not from $url"
+    done
 fi
-if [ "$(sha256 "$WAD")" != "$WAD_SHA256" ]; then
-    echo "ERROR: $WAD is not the shareware DOOM1.WAD v1.9 (SHA-256 $WAD_SHA256)"
+if ! have_wad; then
+    echo "ERROR: $WAD is not the $WAD_NAME this is for (SHA-256 $WAD_SHA256)"
     exit 1
 fi
 
@@ -54,25 +89,33 @@ if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)" != "$RP2040_DOOM_COMM
     git -C "$SRC" -c advice.detachedHead=false checkout -q FETCH_HEAD
 fi
 
+# The packs' budget is the window the firmware programs one into, which for
+# MD/Hexen is smaller by what its code takes.
+LD=$ROOT/rp/src/memmap_rp.ld
+KB=$(sed -nE 's/^ *PACK_FLASH\(rw\) *: *ORIGIN *=[^,]*, *LENGTH *= *([0-9]+)k.*/\1/p' "$LD")
+HEXEN_KB=$(sed -nE 's/^__hexen_code *= *DEFINED\(__hexen\) *\? *([0-9]+)k.*/\1/p' "$LD")
+if [ -z "$KB" ] || [ -z "$HEXEN_KB" ]; then
+    echo "ERROR: no PACK_FLASH length or __hexen_code in rp/src/memmap_rp.ld"
+    exit 1
+fi
+
 echo "Building whd_gen"
 cmake -S "$ROOT/tools/whd_gen" -B "$WORK/whd_gen" -DRP2040_DOOM_SRC="$SRC/src" > /dev/null
 cmake --build "$WORK/whd_gen" --parallel > /dev/null
 
-# The budget is the window the firmware programs a pack into.
-KB=$(sed -nE 's/^ *PACK_FLASH\(rw\) *: *ORIGIN *= *0x[0-9A-Fa-f]+, *LENGTH *= *([0-9]+)k.*/\1/p' \
-    "$ROOT/rp/src/memmap_rp.ld")
-if [ -z "$KB" ]; then
-    echo "ERROR: no PACK_FLASH length in rp/src/memmap_rp.ld"
-    exit 1
+rm -rf "$WORK/$GAME"
+if [ "$HEXEN" = 1 ]; then
+    python3 "$ROOT/tools/hexenpack.py" "$WAD" "$WORK/hexen" \
+        --hexen-src "$ROOT/rp/src/doom/hexen" --whd-gen "$WORK/whd_gen/whd_gen_hexen" \
+        --budget $(((KB - HEXEN_KB) * 1024))
+else
+    python3 "$ROOT/tools/levelpack.py" "$WAD" "$WORK/doom" \
+        --doom-src "$ROOT/rp/src/doom/doom" --whd-gen "$WORK/whd_gen/whd_gen" \
+        --budget $((KB * 1024)) --no-ui --no-rotations --sfx-rate 5000
+    rm -f "$WORK"/doom/*.wad # whd_gen's input, one per map
 fi
-
-rm -rf "$WORK/doom"
-python3 "$ROOT/tools/levelpack.py" "$WAD" "$WORK/doom" \
-    --doom-src "$ROOT/rp/src/doom/doom" --whd-gen "$WORK/whd_gen/whd_gen" \
-    --budget $((KB * 1024)) --no-ui --no-rotations --sfx-rate 5000
-rm -f "$WORK"/doom/*.wad # whd_gen's input, one per map
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
-(cd "$WORK" && python3 -m zipfile -c "$OUT" doom)
+(cd "$WORK" && python3 -m zipfile -c "$OUT" "$GAME")
 echo "Wrote $OUT"

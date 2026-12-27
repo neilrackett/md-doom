@@ -39,7 +39,9 @@
 #include "w_wad.h"
 #include "z_zone.h"
 
-#if USE_WHD
+#if HEXEN
+#include "hexen/hx_c.h"
+#elif USE_WHD
 
 #include "doom/r_data.h"
 
@@ -67,7 +69,7 @@ static_assert(VPATCH_STCFN033 < 256, "");
 should_be_const byte *tinttable = NULL;
 #endif
 
-#if USE_WHD
+#if USE_WHD && !HEXEN /* MD/Hexen: every picture has its own palette */
 const uint8_t vpatch_for_shared_palette[NUM_SHARED_PALETTES] = {VPATCH_STBAR, VPATCH_STCFN033, VPATCH_WIBP1};
 static const uint8_t *shared_palette8[NUM_SHARED_PALETTES];
 #endif
@@ -165,11 +167,13 @@ void V_SetPatchClipCallback(vpatchclipfunc_t func)
 
 #if USE_WHD
 
+#if !HEXEN
 /* MD/DOOM: the shared palettes point into the WHX; forget them when the pack
  * in flash changes so V_DrawPatchList re-resolves them. */
 void V_ResetSharedPalettes(void) {
     memset(shared_palette8, 0, sizeof(shared_palette8));
 }
+#endif
 
 void V_BeginPatchList(vpatchlist_t *patchlist) {
     vpatchlist = patchlist;
@@ -186,6 +190,7 @@ void V_EndPatchList(void) {
 #endif
 
 void V_DrawPatchList(const vpatchlist_t *patchlist) {
+#if !HEXEN
     if (!shared_palette8[0]) {
         for (int i = 0; i < NUM_SHARED_PALETTES; i++) {
             patch_t *patch = resolve_vpatch_handle(vpatch_for_shared_palette[i]);
@@ -195,9 +200,13 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
             shared_palette8[i] = vpatch_palette(patch);
         }
     }
+#endif
     for (int l = 1; l < patchlist[0].header.size; l++) {
         uint8_t *orig = dest_screen + (patchlist[l].entry.y) * SCREENWIDTH + patchlist[l].entry.x;
         const patch_t *patch = resolve_vpatch_handle(patchlist[l].entry.patch_handle);
+#if HEXEN
+        const uint8_t *const pal = vpatch_palette(patch);
+#else
         const uint8_t *pal;
         if (!vpatch_has_shared_palette(patch)) {
             pal = vpatch_palette(patch);
@@ -205,6 +214,7 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
             assert(vpatch_shared_palette(patch) < NUM_SHARED_PALETTES);
             pal = shared_palette8[vpatch_shared_palette(patch)];
         }
+#endif
         int repeat = patchlist[l].entry.repeat;
         int w = vpatch_width(patch);
         int h0 = vpatch_height(patch);
@@ -377,6 +387,20 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
                 assert(type == vp8_runs_clipped || type == vp4_solid_clipped);
                 continue;
         }
+#if HEXEN
+        /* MD/Hexen: nothing repeats; it is how many of a mana vial's rows are
+         * empty, or one of the two ways to be faint. */
+        if (repeat >= HX_PATCH_FAINT) {
+            for (int y = 0; y < h0; y++) {
+                uint8_t *const row = orig + y * SCREENWIDTH;
+                for (int x = y & 1; x < w; x += 2) {
+                    if (repeat == HX_PATCH_FAINTER || !(y & 1)) row[x] = 0;
+                }
+            }
+        } else if (repeat) {
+            for (int y = 1; y <= repeat; y++) memset(orig + y * SCREENWIDTH + 1, 0, 3);
+        }
+#else
         if (repeat) {
             // we need them to be solid... which they are, but if not you'll just get some visual funk
             //assert(vpatch_type(patch) == vp4_solid);
@@ -390,6 +414,7 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
                 desttop += SCREENWIDTH;
             }
         }
+#endif
     }
 }
 
@@ -401,6 +426,9 @@ void V_DrawPatch(int x, int y, vpatch_handle_large_t patch) {
 }
 
 void V_DrawPatchN(int x, int y, vpatch_handle_large_t patch_handle, int repeat) {
+#if HEXEN
+    if (!vpatch_present(patch_handle)) return;
+#endif
     int count;
     int col;
     column_t *column;
@@ -463,7 +491,17 @@ void V_DrawPatchN(int x, int y, vpatch_handle_large_t patch_handle, int repeat) 
         } while (repeat--);
 #else
     assert(vpatchlist);
-    if (vpatchlist[0].header.size <= vpatchlist[0].header.max) {
+#if HEXEN
+    /* MD/Hexen: a page of text is more than the list holds */
+    if (vpatchlist[0].header.size == vpatchlist[0].header.max) {
+        vpatch_clip_top = 0;
+        vpatch_clip_bottom = SCREENHEIGHT;
+        V_DrawPatchList(vpatchlist);
+        vpatchlist[0].header.size = 1;
+    }
+#endif
+    /* MD/DOOM: < where upstream has <=, which let one entry past the end */
+    if (vpatchlist[0].header.size < vpatchlist[0].header.max) {
         vpatchlist[vpatchlist[0].header.size].entry.patch_handle = patch_handle;
         vpatchlist[vpatchlist[0].header.size].entry.x = x;
         vpatchlist[vpatchlist[0].header.size].entry.y = y;

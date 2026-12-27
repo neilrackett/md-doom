@@ -27,7 +27,14 @@
 #include "audio.h"
 #include "cart_shared.h"
 #include "constants.h"
+#if HEXEN
+#include "hexen/hx_c.h"
+#define show_message(text) HX_ShowMessage(text)
+#define menuactive HX_MenuUp()
+#else
 #include "doom/doomstat.h"
+#define show_message(text) (players[consoleplayer].message = (text))
+#endif
 #include "doom_input.h"
 #include "doom_video.h"
 #include "fb.h"
@@ -60,7 +67,7 @@ static void cycle_dither(void) {
   if (doom_video_eight()) return; /* 256 colours: nothing to dither */
   int cur = s_pending_dither >= 0 ? s_pending_dither : (int)doom_video_get_dither();
   s_pending_dither = (int8_t)((cur + 1) % DOOM_VIDEO_DITHER_COUNT);
-  players[consoleplayer].message = doom_video_dither_name((doom_video_dither_t)s_pending_dither);
+  show_message(doom_video_dither_name((doom_video_dither_t)s_pending_dither));
 }
 
 /* Apply a dither change asked for since the last frame. Called from
@@ -117,6 +124,17 @@ static const uint8_t s_pad_keys[PAD_CONTEXTS][PAD_BUTTONS] = {
     /* up, down, left, right, South, East, North, West, left shoulder,
      * right shoulder, left trigger, right trigger, Select, Start, and the
      * joystick's fire or the right mouse button */
+#if HEXEN
+    /* MD/Hexen: with sticks the d-pad picks an artifact and East uses it,
+     * and South jumps; without, West uses it and the shoulders pick the
+     * next weapon and artifact. */
+    {KEY_UPARROW, KEY_DOWNARROW, '[', ']', '/', KEY_ENTER,
+     PAD_KEY_NEXTWEAPON, ' ', PAD_KEY_PREVWEAPON, PAD_KEY_NEXTWEAPON,
+     KEY_RSHIFT, KEY_RCTRL, KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
+    {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_RCTRL,
+     ' ', '/', KEY_ENTER, PAD_KEY_NEXTWEAPON, ']', KEY_RSHIFT, KEY_RCTRL,
+     KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
+#else
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, ' ',
      KEY_RCTRL, PAD_KEY_NEXTWEAPON, ' ', PAD_KEY_PREVWEAPON,
      PAD_KEY_NEXTWEAPON, KEY_RSHIFT, KEY_RCTRL, KEY_TAB, KEY_ESCAPE,
@@ -124,6 +142,7 @@ static const uint8_t s_pad_keys[PAD_CONTEXTS][PAD_BUTTONS] = {
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_RCTRL,
      ' ', KEY_RSHIFT, KEY_RALT, PAD_KEY_PREVWEAPON, PAD_KEY_NEXTWEAPON, ' ',
      KEY_RCTRL, KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
+#endif
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_ENTER,
      KEY_BACKSPACE, 0, 0, 0, 0, 0, 0, 0, KEY_ESCAPE, KEY_ENTER},
     {0, 0, 0, 0, 'y', 'n', 'y', 'b', 0, 0, 0, 0, 0, KEY_ESCAPE, 'y'},
@@ -187,6 +206,24 @@ void I_Tactile(int on, int off, int total) {
 /* The player fires, saws or lands a punch (p_pspr.c). The chaingun, plasma
  * rifle and chainsaw come round again before theirs is over. */
 void I_MD_WeaponRumble(int weapon) {
+#if HEXEN
+  /* MD/Hexen: four for each class, then the pig's (p_pspr.cpp) */
+  static const uint8_t kick[13][3] = {
+      {120, 60, 10},   /* gauntlets */
+      {160, 90, 12},   /* axe */
+      {255, 120, 16},  /* hammer */
+      {255, 200, 20},  /* Quietus */
+      {160, 90, 12},   /* mace */
+      {60, 160, 10},   /* serpent staff */
+      {200, 80, 14},   /* firestorm */
+      {255, 255, 25},  /* Wraithverge */
+      {30, 130, 10},   /* sapphire wand */
+      {60, 160, 10},   /* frost shards */
+      {120, 200, 12},  /* arc of death */
+      {255, 200, 20},  /* Bloodscourge */
+      {90, 40, 10},    /* snout */
+  };
+#else
   static const uint8_t kick[NUMWEAPONS][3] = {
       {120, 60, 10},   /* fist */
       {40, 140, 10},   /* pistol */
@@ -198,6 +235,7 @@ void I_MD_WeaponRumble(int weapon) {
       {90, 140, 10},   /* chainsaw */
       {255, 160, 14},  /* super shotgun */
   };
+#endif
   rumble(kick[weapon][0], kick[weapon][1], kick[weapon][2]);
 }
 
@@ -205,14 +243,19 @@ void I_MD_WeaponRumble(int weapon) {
  * key it pressed, whatever it would press by then, so closing a menu
  * with one neither fires nor leaves a key down. */
 static void poll_joystick(void) {
+#if HEXEN
+  const bool message = HX_AsksYesNo();
+#else
   extern int messageToPrint;
   extern boolean messageNeedsInput;
+  const bool message = messageToPrint && messageNeedsInput;
+#endif
   const uint32_t was = s_pad.buttons;
   doom_input_poll_joystick(&s_pad);
   const uint32_t changed = s_pad.buttons ^ was;
   const uint8_t *keys = s_pad_keys[!menuactive ? s_pad.sticks ? PAD_PLAY
                                                               : PAD_PLAY_NO_STICKS
-                                   : messageToPrint && messageNeedsInput
+                                   : message
                                        ? PAD_MESSAGE
                                        : PAD_MENU];
   /* The driver gives the left stick's direction as the d-pad's too: for
@@ -303,8 +346,7 @@ void I_GetEvent(void) {
     }
     if (k.scancode == SCAN_KP_LPAREN) {
       if (k.is_press && audio_has_tt_speaker()) {
-        players[consoleplayer].message =
-            audio_toggle_tt_speaker() ? "TT SPEAKER ON" : "TT SPEAKER OFF";
+        show_message(audio_toggle_tt_speaker() ? "TT SPEAKER ON" : "TT SPEAKER OFF");
       }
       continue;
     }
@@ -314,8 +356,8 @@ void I_GetEvent(void) {
         const int c = audio_vbl_timer_core();
         audio_stop_vbl_timer();
         if (c < 0) audio_start_vbl_timer(0); else if (c == 0) audio_start_vbl_timer(1);
-        players[consoleplayer].message = audio_vbl_timer_core() < 0 ? "AUDIO IRQ OFF"
-                                         : audio_vbl_timer_core() == 0 ? "AUDIO IRQ CORE 0" : "AUDIO IRQ CORE 1";
+        show_message(audio_vbl_timer_core() < 0 ? "AUDIO IRQ OFF"
+                     : audio_vbl_timer_core() == 0 ? "AUDIO IRQ CORE 0" : "AUDIO IRQ CORE 1");
       }
       continue;
     }

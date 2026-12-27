@@ -44,7 +44,11 @@
 #include "cart_shared.h"
 #include "debug.h"
 #include "emul.h"
+#if HEXEN
+#include "hexen/hx_c.h"
+#else
 #include "doom/m_menu.h"
+#endif
 #include "fb.h"
 #include "ikbd.h"
 #include "reset.h"

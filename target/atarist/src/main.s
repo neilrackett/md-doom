@@ -170,6 +170,15 @@ _dskbufp                equ $4c6                            ; Address of the dis
 
 
 ; Macros
+; The file the desktop shows on the cartridge's drive
+tos_name			macro
+					ifne HEXEN
+					dc.b "MDHEXEN.TOS"
+					else
+					dc.b "MDDOOM.TOS"
+					endc
+					endm
+
 ; XBIOS Vsync wait
 vsync_wait          macro
 					move.w #37,-(sp)
@@ -332,7 +341,8 @@ check_commands		macro
 	dc.w GEMDOS_TIME 				;time
 	dc.w GEMDOS_DATE 				;date
 	dc.l end_pre_auto - pre_auto
-	dc.b "MDDOOM.TOS",0
+	tos_name
+	dc.b 0
     even
 
 pre_auto:
@@ -626,20 +636,36 @@ cart_run:
 ; print's pea takes an absolute address, so the block copied below the
 ; screen reaches these here in the cartridge, as it already does for the
 ; banner.
+msg_name macro	; what the game being built is called, at the start of a line
+	dc.b $d,$a
+	ifne HEXEN
+	dc.b "MD/Hexen"
+	else
+	dc.b "MD/DOOM"
+	endc
+	endm
+
 msg_no_ram:
-	dc.b $d,$a,"MD/DOOM: Needs 512 KB of RAM",$d,$a,0
+	msg_name
+	dc.b ": Needs 512 KB of RAM",$d,$a,0
 	even
 msg_bad_image:
-	dc.b $d,$a,"MD/DOOM: Bad firmware image",$d,$a,0
+	msg_name
+	dc.b ": Bad firmware image",$d,$a,0
 	even
 msg_shift_hint:
-	dc.b $d,$a,"MD/DOOM: Hold SHIFT for the desktop",$d,$a,0
+	msg_name
+	dc.b ": Hold SHIFT for the desktop",$d,$a,0
 	even
 msg_run_from_c:
-	dc.b $d,$a,"MD/DOOM: Run MDDOOM.TOS from drive c",$d,$a,0
+	msg_name
+	dc.b ": Run "
+	tos_name
+	dc.b " from drive c",$d,$a,0
 	even
 msg_in_use:
-	dc.b $d,$a,"MD/DOOM: The RAM it needs is in use.",$d,$a
+	msg_name
+	dc.b ": The RAM it needs is in use.",$d,$a
 	dc.b "Reset to start it from the cartridge.",$d,$a,0
 	even
 msg_press_key:

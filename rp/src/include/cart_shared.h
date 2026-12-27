@@ -107,12 +107,18 @@
  * this frame has one: the m68k switches to the 16 words in slots 20..27
  * at the end of line CART_SPLIT_LINE - 1, from a Timer-B event-count
  * interrupt, and back at the next VBL. Both are latched with the frame,
- * like the palette. Mirrored as SPLIT_ADDR / HUD_PALETTE_ADDR and
- * SPLIT_LINE in userfw.s. */
+ * like the palette. The word's high byte is that line, and its low byte
+ * how many 256 bytes into the screen the next one is, which has to be a
+ * whole number. Mirrored as SPLIT_ADDR / HUD_PALETTE_ADDR in userfw.s. */
 #define CART_SPLIT_OFFSET                (CART_SHARED_VARIABLES_OFFSET + 8)
 #define CART_HUD_PALETTE_OFFSET                                               \
   (CART_SHARED_VARIABLES_OFFSET + (20 * 4))      /* $4060 */
+#if HEXEN
+#define CART_SPLIT_LINE                  160
+#else
 #define CART_SPLIT_LINE                  168 /* STATUS_BAR_TOP */
+#endif
+#define CART_SPLIT_WORD                  (((CART_SPLIT_LINE - 1) << 8) | (CART_SPLIT_LINE * 160 / 256))
 
 /* Audio sample buffer, refilled by the RP once per VBL in the format
  * the detected back-end wants (audio.c): on STE DMA sound ~500 bytes

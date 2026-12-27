@@ -35,11 +35,19 @@ typedef struct
     signed char	forwardmove;	// *2048 for move
     signed char	sidemove;	// *2048 for move
     short angleturn;            // <<16 for angle delta
+#if HEXEN /* MD/Hexen: no chat, no net game */
+    byte lookfly;               // look/fly up/down/centering
+#else
     byte chatchar;
+#endif
     byte buttons;
+#if HEXEN
+    byte arti;                  // artitype_t to use
+#else
     // villsa [STRIFE] according to the asm,
     // consistancy is a short, not a byte
     byte consistancy;           // checks for net game
+#endif
 #if !DOOM_ONLY
 
     // villsa - Strife specific:

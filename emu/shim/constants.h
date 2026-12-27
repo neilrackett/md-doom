@@ -36,8 +36,8 @@
   (((uint64_t)timer_hw->timerawh) << 32u | timer_hw->timerawl)
 
 /* memmap_rp.ld, as offsets into the 2 MB flash. */
-#define MDDOOM_PACK_FLASH_OFFSET 0x5D000u
-#define MDDOOM_PACK_FLASH_BYTES (780u * 1024u)
+#define MDDOOM_PACK_FLASH_OFFSET (0x5D000u + HEXEN * 0x10000u) /* __hexen_code */
+#define MDDOOM_PACK_FLASH_BYTES (MDDOOM_BOOSTER_FLASH_OFFSET - MDDOOM_PACK_FLASH_OFFSET)
 #define MDDOOM_BOOSTER_FLASH_OFFSET 0x120000u
 #define MDDOOM_CONFIG_FLASH_OFFSET 0x1E0000u
 #define MDDOOM_GLOBAL_LOOKUP_FLASH_OFFSET 0x1FE000u

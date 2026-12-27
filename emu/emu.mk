@@ -9,10 +9,13 @@
 ## README.md). TOS= a TOS image (default: EmuMD's EmuTOS); MONO=1 a mono
 ## monitor (ST high res); RECORD=FILE.avi records picture and sound until
 ## you quit; EMUMD= another EmuMD checkout.
+## HEXEN=1 runs MD/Hexen, here and with emu-tt; its packs go in
+## emu/sd/hexen.
 EMUMD ?= emu/emumd
+EMU_INI = $(if $(filter 1,$(HEXEN)),-f hexen.ini)
 .PHONY: emu
 emu:
-	$(EMUMD)/tools/mdfw run $(if $(TOS),--tos $(TOS)) $(if $(RECORD),--record $(RECORD)) \
+	$(EMUMD)/tools/mdfw run $(EMU_INI) $(if $(TOS),--tos $(TOS)) $(if $(RECORD),--record $(RECORD)) \
 	    $(if $(MONO),-- --monitor mono)
 
 ## The same on a TT, whose colour monitor shows Doom in 256 colours. A TT
@@ -27,7 +30,7 @@ EMUTOS_TT_DIR = $(EMUMD_CACHE_DIR)/emutos-512k-$(EMUTOS_TT_VERSION)
 EMUTOS_TT = $(EMUTOS_TT_DIR)/etos512uk.img
 .PHONY: emu-tt
 emu-tt: $(if $(TOS),,$(EMUTOS_TT))
-	$(EMUMD)/tools/mdfw run --machine tt --tos $(or $(TOS),$(EMUTOS_TT)) \
+	$(EMUMD)/tools/mdfw run $(EMU_INI) --machine tt --tos $(or $(TOS),$(EMUTOS_TT)) \
 	    $(if $(RECORD),--record $(RECORD))
 
 # Unpacked aside first, so an interrupted download is tried again next time.

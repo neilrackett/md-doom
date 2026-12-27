@@ -34,7 +34,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-VERSION_FILE="$REPO_ROOT/version.txt"
+# Each game has a version of its own, and an EmuMD build that names it.
+if [ "${HEXEN:-0}" = "1" ]; then
+    VERSION_FILE="$REPO_ROOT/version-hexen.txt"
+    INI="$REPO_ROOT/hexen.ini"
+else
+    VERSION_FILE="$REPO_ROOT/version-doom.txt"
+    INI="$REPO_ROOT/mdfw.ini"
+fi
 if [ ! -f "$VERSION_FILE" ]; then
     echo "Error: $VERSION_FILE not found." >&2
     exit 1
@@ -75,10 +82,9 @@ fi
 if [ -d "$REPO_ROOT/target/atarist" ]; then
     printf "%s\n" "$FINAL_VERSION" > "$REPO_ROOT/target/atarist/version.txt"
 fi
-# The EmuMD build (mdfw.ini) names the version too.
-if [ -f "$REPO_ROOT/mdfw.ini" ]; then
-    sed -i.bak -E "s/^version = .*/version = $FINAL_VERSION/" "$REPO_ROOT/mdfw.ini"
-    rm -f "$REPO_ROOT/mdfw.ini.bak"
+if [ -f "$INI" ]; then
+    sed -i.bak -E "s/^version = .*/version = $FINAL_VERSION/" "$INI"
+    rm -f "$INI.bak"
 fi
 
 if [ -n "$HEADER_PATH" ]; then

@@ -19,6 +19,14 @@
 extern "C" {
 #endif
 
+/* What the game being built is called, and its folder on the SD card. */
+#if HEXEN
+#define GAME_NAME "Hexen"
+#define GAME_FOLDER "/hexen"
+#else
+#define GAME_NAME "DOOM"
+#define GAME_FOLDER "/doom"
+#endif
 
 #define ACONFIG_PARAM_FOLDER "FOLDER"
 #define ACONFIG_PARAM_MODE "MODE"

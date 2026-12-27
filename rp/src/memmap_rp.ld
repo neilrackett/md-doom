@@ -21,9 +21,13 @@
     __stack (== StackTop)
 */
 
+/* What MD/Hexen (rp/src/CMakeLists.txt defines __hexen) needs of the flash
+   for code over MD/DOOM. tools/build_data.sh reads this too. */
+__hexen_code = DEFINED(__hexen) ? 64k : 0;
+
 MEMORY
 {
-    FLASH(rx) : ORIGIN = 0x10000000, LENGTH = 372k  /* App code */
+    FLASH(rx) : ORIGIN = 0x10000000, LENGTH = 372k + __hexen_code  /* App code */
     /* MD/DOOM: the microfirmware slot is 1152 KB (0x10000000..0x10120000,
        everything below the Booster). doom1.whx alone is 1758 KB, so the
        game data cannot live here whole. Instead a per-level asset pack
@@ -33,8 +37,10 @@ MEMORY
        BOOSTER_APP_FLASH at 0x10120000. The code is ~331 KB (release) to
        ~366 KB (debug); the largest level pack is ~794 KB. Move the
        boundary if either grows, and keep tools/levelpack.py's --budget
-       default (the PACK_FLASH length) in step. */
-    PACK_FLASH(rw) : ORIGIN = 0x1005D000, LENGTH = 780k /* level asset pack */
+       default (the PACK_FLASH length) in step.
+       MD/Hexen: the game is bigger and its packs are built to fit what it
+       leaves: 436k and 716k. */
+    PACK_FLASH(rw) : ORIGIN = 0x1005D000 + __hexen_code, LENGTH = 780k - __hexen_code /* level asset pack */
 
 /* This is the default flash space for the app if you don't need room to store data */
 /*    FLASH(rx) : ORIGIN = 0x10000000, LENGTH = 1152k  The first 1152kb available */

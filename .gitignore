@@ -64,7 +64,7 @@ dist/
 docs/epics/
 __pycache__/
 *.pyc
-/uuid.txt
+/uuid*.txt
 .DS_Store
 
 # Staged from the xpad submodule by target/atarist/build.sh: only

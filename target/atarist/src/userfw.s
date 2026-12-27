@@ -270,11 +270,11 @@ PALETTE_SIZE          equ 32
 
 ; The status bar's own palette (cart_shared.h, CART_SPLIT_OFFSET): a
 ; word, non-zero when the frame has one, and its 16 colours, switched in
-; at SPLIT_LINE by userfw_hud_irq; latched with the frame like the
-; palette.
+; by userfw_hud_irq; latched with the frame like the palette. The word's
+; high byte is the last line before the bar, and its low byte how many
+; 256 bytes into the screen the bar is.
 SPLIT_ADDR            equ $00FA4018          ; shared-variable slot 2
 HUD_PALETTE_ADDR      equ $00FA4060          ; slots 20..27
-SPLIT_LINE            equ 168                ; CART_SPLIT_LINE: the bar's first line
 ; Cycles to wait after the video counter reaches the split line before
 ; writing the bar's colours: the counter runs a little ahead of the
 ; picture, and the last pixels of the line above must not change. The
@@ -1475,15 +1475,16 @@ userfw:
     movem.l d0-d7, PALETTE_BASE.w
 .palette_split:
     clr.b   MFP_TBCR.w                    ; stopped; armed afresh each VBL
-    tst.w   UFW_SPLIT_SHOW
+    move.w  UFW_SPLIT_SHOW, d1
     beq.s   .palette_done
     ; Where the video counter will be at the split: the page on screen
     ; (the base register still holds it; this VBL's flip comes after the
-    ; copy) plus SPLIT_LINE rows, which is a whole number of 256 bytes.
+    ; copy) plus the rows above the bar, a whole number of 256 bytes.
     move.b  VIDEO_BASE_ADDR_MID.w, d0
-    addi.b  #((SPLIT_LINE*FB_ROW_BYTES)>>8), d0
+    add.b   d1, d0
     move.b  d0, UFW_SPLIT_MID
-    move.b  #(SPLIT_LINE-1), MFP_TBDR.w
+    lsr.w   #8, d1
+    move.b  d1, MFP_TBDR.w
     move.b  #$08, MFP_TBCR.w              ; event-count mode: display lines
 .palette_done:
 
@@ -2882,7 +2883,7 @@ userfw_snd_irq:
 ; impose on the blit; we don't need their behaviour because the
 ; framebuffer template owns the screen + IKBD until ESC exit.
 ; userfw_hud_irq -- Timer-B in event-count mode: the status bar's 16
-; colours, from line SPLIT_LINE. Fires at the end of the line before;
+; colours. Fires at the end of the line before;
 ; the colours are loaded into registers, the video address counter
 ; tells when the shifter has fetched the view's last line, and one
 ; MOVEM writes them in the blank that follows, so no visible pixel of

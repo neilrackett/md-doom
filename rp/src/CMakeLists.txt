@@ -118,14 +118,28 @@ add_subdirectory(settings)
 # Tell CMake where to find other source code
 add_subdirectory(${FATFS_SDK_PATH}/src build)
   
+# Which game: MD/DOOM, or with HEXEN=1 in the environment MD/Hexen.
+if("$ENV{HEXEN}" STREQUAL "1")
+    set(HEXEN 1)
+else()
+    set(HEXEN 0)
+endif()
+message("HEXEN: ${HEXEN}")
+
 # The vendored rp2040-doom engine (rp/src/doom, see AGENTS.md) plus the
 # MD platform layer under doom/md. Music, networking, USB, scanvideo and
 # the flash save-game code are not compiled.
 file(GLOB DOOM_ENGINE_SOURCES
         ${CMAKE_CURRENT_LIST_DIR}/doom/*.c
         ${CMAKE_CURRENT_LIST_DIR}/doom/*.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/doom/doom/*.c
         ${CMAKE_CURRENT_LIST_DIR}/doom/md/*.c)
+if(HEXEN)
+    file(GLOB GAME_SOURCES ${CMAKE_CURRENT_LIST_DIR}/doom/hexen/*.cpp)
+    list(FILTER DOOM_ENGINE_SOURCES EXCLUDE REGEX "/(d_loop|d_iwad|net_client|w_main)\\.c$")
+else()
+    file(GLOB GAME_SOURCES ${CMAKE_CURRENT_LIST_DIR}/doom/doom/*.c)
+endif()
+list(APPEND DOOM_ENGINE_SOURCES ${GAME_SOURCES})
 set_source_files_properties(${DOOM_ENGINE_SOURCES} PROPERTIES COMPILE_OPTIONS
         "-Wno-unused-function;-Wno-unused-but-set-variable;-Wno-unused-variable;-Wno-format-truncation;-Wno-unused-value")
 # The music's OPL2: rp2040-doom's emu8950, its slot renderer and the
@@ -245,7 +259,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
         EMU8950_LINEAR_END_OF_NOTE_OPTIMIZATION=1 EMU8950_NO_PERCUSSION_MODE=1
         EMU8950_LINEAR=1
         # MD/DOOM
-        MDDOOM=1 MDDOOM_TEST_CARD=0 MDDOOM_LEVEL_SELECT=0
+        MDDOOM=1 HEXEN=${HEXEN} MDDOOM_TEST_CARD=0 MDDOOM_LEVEL_SELECT=0
         PICO_STACK_SIZE=0x1000 PICO_CORE1_STACK_SIZE=0x800)
 
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -256,6 +270,11 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 # malloc/calloc/realloc/free -> the zone heap (doom/md/i_system.c)
 target_link_options(${PROJECT_NAME} PRIVATE
         "-Wl,--wrap=malloc" "-Wl,--wrap=calloc" "-Wl,--wrap=realloc" "-Wl,--wrap=free")
+
+if(HEXEN)
+    # It needs more of the flash for code than MD/DOOM (see memmap_rp.ld)
+    target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--defsym=__hexen=1")
+endif()
 
 # Link custom memmap with reserved memory for ROMs
 set_target_properties(${PROJECT_NAME} PROPERTIES

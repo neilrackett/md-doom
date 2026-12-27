@@ -24,7 +24,15 @@
 
 #include <string.h>
 #include <assert.h>
+#if HEXEN
+#include <stdio.h>
+#include "debug.h"
+#include "ff.h"
+#include "hexen/hx_c.h"
+#include "hexen/hx_map.h"
+#else
 #include <doom/sounds.h>
+#endif
 #include <z_zone.h>
 
 #include "deh_str.h"
@@ -53,10 +61,26 @@ static audio_mode_t s_mode_for_steps = AUDIO_MODE_SILENT;
 typedef struct channel_s channel_t;
 
 
+#if HEXEN
+/* MD/Hexen: 167 sounds are more than fit in flash beside a level, so each
+ * plays from SOUNDS.DAT on the SD card through a ring of its own, topped
+ * up a frame at a time. At 5512 Hz a block lasts 45 ms. */
+#define SOUND_RING 768 /* 270 ms: a whole number of blocks */
+#define SOUND_READ 256
+#endif
+
 struct channel_s
 {
+#if HEXEN
+    uint8_t ring[SOUND_RING];
+    uint16_t head, tail; /* bytes read, and played, of the sound's; the game
+                          * core writes the first, the mixer the second */
+    uint16_t length;     /* of the whole sound, or 0: the channel is free */
+    uint16_t sector;     /* where it starts in the file */
+#else
     const uint8_t *data;
     const uint8_t *data_end;
+#endif
     uint32_t offset;
     uint32_t step;
     uint16_t sample_freq; // MD/DOOM: for re-deriving step on a back-end change
@@ -101,7 +125,9 @@ static const int index_table[] = {
 static boolean sound_initialized = false;
 static channel_t channels[NUM_SOUND_CHANNELS];
 
+#if !HEXEN
 static boolean use_sfx_prefix;
+#endif
 
 static inline bool is_channel_playing(int channel) {
     return channels[channel].decompressed_size != 0;
@@ -181,6 +207,38 @@ int adpcm_decode_block_s8(int8_t *outbuf, const uint8_t *inbuf, int inbufsize)
 #endif
 }
 
+#if SOUND_LOW_PASS
+static inline uint32_t low_pass_alpha256(uint32_t sample_freq) {
+//    const float dt = 1.0f / PICO_SOUND_SAMPLE_FREQ;
+//    const float rc = 1.0f / (3.14f * sample_freq);
+//    const float alpha = dt / (rc + dt);
+//    ch->alpha256 = (int)(256*alpha);
+    return 256u * 201u * sample_freq / (201u * sample_freq + 64u * (uint)PICO_SOUND_SAMPLE_FREQ);
+}
+#endif
+
+#if HEXEN
+static inline void stop_stream(channel_t *channel) {
+    channel->length = 0;
+    channel->decompressed_size = 0;
+}
+
+/* The next block, if the SD card has kept up; if not the channel is quiet,
+ * with a length but nothing decompressed, until there is one. */
+static void decompress_buffer(channel_t *channel) {
+    channel->decompressed_size = 0;
+    if (channel->tail == channel->length) {
+        channel->length = 0;
+    } else {
+        const int block_size = MIN(ADPCM_BLOCK_SIZE, channel->length - channel->tail);
+        if (channel->head - channel->tail < block_size) return;
+        channel->decompressed_size = adpcm_decode_block_s8(channel->decompressed,
+                                                           channel->ring + channel->tail % SOUND_RING, block_size);
+        channel->tail += block_size;
+        if (!channel->decompressed_size) stop_stream(channel);
+    }
+}
+#else
 static void decompress_buffer(channel_t *channel) {
     if (channel->data == channel->data_end) {
         channel->decompressed_size = 0;
@@ -192,6 +250,9 @@ static void decompress_buffer(channel_t *channel) {
     }
 }
 
+#endif
+
+#if !HEXEN
 static boolean init_channel_for_sfx(channel_t *ch, const sfxinfo_t *sfxinfo, int pitch)
 {
     int lumpnum = sfx_mut(sfxinfo)->lumpnum;
@@ -228,11 +289,7 @@ static boolean init_channel_for_sfx(channel_t *ch, const sfxinfo_t *sfxinfo, int
     ch->offset = 0;
 
 #if SOUND_LOW_PASS
-//    const float dt = 1.0f / PICO_SOUND_SAMPLE_FREQ;
-//    const float rc = 1.0f / (3.14f * sample_freq);
-//    const float alpha = dt / (rc + dt);
-//    ch->alpha256 = (int)(256*alpha);
-    ch->alpha256 = 256u * 201u * sample_freq / (201u * sample_freq + 64u * (uint)PICO_SOUND_SAMPLE_FREQ);
+    ch->alpha256 = low_pass_alpha256(sample_freq);
 #endif
     return true;
 }
@@ -323,6 +380,89 @@ static boolean I_Pico_SoundIsPlaying(int channel)
     return is_channel_playing(channel);
 }
 
+#else /* HEXEN */
+static FIL s_sounds;
+static bool s_sounds_open;
+static uint32_t s_sounds_crc;
+
+/* Game core only, between frames: the only time the SD card is read. */
+void I_MD_SoundPump(void)
+{
+    for (int i = 0; s_sounds_open && i < NUM_SOUND_CHANNELS; i++) {
+        channel_t *const ch = &channels[i];
+        while (ch->length && ch->head < ch->length) {
+            const uint32_t at = ch->head % SOUND_RING;
+            UINT want = MIN(SOUND_READ, ch->length - ch->head), got = 0;
+            if (ch->head - ch->tail + want > SOUND_RING) break;
+            if (f_lseek(&s_sounds, ch->sector * 512u + ch->head) != FR_OK ||
+                f_read(&s_sounds, ch->ring + at, want, &got) != FR_OK || got != want) {
+                I_HX_StopSound(i);
+                break;
+            }
+            __dmb();
+            ch->head += got;
+        }
+    }
+}
+
+/* It starts as the packs' SNDDIR does. */
+void I_MD_SoundOpen(const char *folder)
+{
+    char path[64];
+    hxsndhead_t head;
+    UINT got = 0;
+
+    snprintf(path, sizeof(path), "%s/SOUNDS.DAT", folder);
+    s_sounds_open = f_open(&s_sounds, path, FA_READ) == FR_OK &&
+                    f_read(&s_sounds, &head, sizeof(head), &got) == FR_OK && got == sizeof(head);
+    s_sounds_crc = head.crc;
+    if (!s_sounds_open) DPRINTF("sound: no %s\n", path);
+}
+
+boolean I_HX_StartSound(int channel, int sound, int vol, int pitch)
+{
+    if (!sound_initialized || !s_sounds_open) return false;
+    const hxsndhead_t *const dir = W_CacheLumpName("SNDDIR", PU_STATIC);
+    const hxsound_t *const from = (const hxsound_t *)(dir + 1) + sound;
+    if (dir->crc != s_sounds_crc || sound >= dir->count || !from->bytes) return false;
+
+    channel_t *const ch = &channels[channel];
+    md_sound_dbg_starts++;
+    const uint32_t ints = spin_lock_blocking(s_mix_lock);
+    ch->decompressed_size = 0;
+    ch->head = ch->tail = 0;
+    ch->sector = from->sector;
+    ch->length = from->bytes;
+    ch->sample_freq = (uint16_t)(dir->rate * pitch / NORM_PITCH);
+    ch->step = ch->sample_freq * 65536u / PICO_SOUND_SAMPLE_FREQ;
+    ch->offset = 0;
+    ch->left = ch->right = (uint8_t)MIN(vol * 2, 255);
+#if SOUND_LOW_PASS
+    ch->alpha256 = low_pass_alpha256(ch->sample_freq);
+#endif
+    spin_unlock(s_mix_lock, ints);
+    return true;
+}
+
+void I_HX_SetSoundVolume(int channel, int vol)
+{
+    channels[channel].left = channels[channel].right = (uint8_t)MIN(vol * 2, 255);
+}
+
+void I_HX_StopSound(int channel)
+{
+    if (!sound_initialized) return;
+    const uint32_t ints = spin_lock_blocking(s_mix_lock);
+    stop_stream(&channels[channel]);
+    spin_unlock(s_mix_lock, ints);
+}
+
+boolean I_HX_SoundIsPlaying(int channel)
+{
+    return channels[channel].length != 0;
+}
+#endif
+
 /* MD/DOOM: the engine's polled update is a no-op; the mix happens in the
  * fill callback below, driven by the framework's audio pacing. */
 static void I_Pico_UpdateSound(void)
@@ -385,6 +525,9 @@ static void I_MD_SoundMixLocked(uint32_t nsamp, audio_mode_t mode)
 
     uint32_t playing = 0;
     for (int ch = 0; ch < NUM_SOUND_CHANNELS; ch++) {
+#if HEXEN
+        if (channels[ch].length && !is_channel_playing(ch)) decompress_buffer(&channels[ch]);
+#endif
         if (!is_channel_playing(ch)) continue;
         playing++;
         if (playing > md_sound_dbg_max_playing) md_sound_dbg_max_playing = playing;
@@ -392,10 +535,12 @@ static void I_MD_SoundMixLocked(uint32_t nsamp, audio_mode_t mode)
         /* Mono: the louder side, so a sound to one side keeps its level. */
         int vol = channel->left > channel->right ? channel->left : channel->right;
         uint offset_end = channel->decompressed_size * 65536;
+#if !HEXEN
         if (channel->offset >= offset_end) {
             stop_channel(ch);
             continue;
         }
+#endif
 #if SOUND_LOW_PASS
         int alpha256 = channel->alpha256;
         int beta256 = 256 - alpha256;
@@ -413,7 +558,7 @@ static void I_MD_SoundMixLocked(uint32_t nsamp, audio_mode_t mode)
                 channel->offset -= offset_end;
                 decompress_buffer(channel);
                 offset_end = channel->decompressed_size * 65536;
-                if (channel->offset >= offset_end) {
+                if (channel->offset >= offset_end) { /* it is over (MD/Hexen: or late) */
                     stop_channel(ch);
                     break;
                 }
@@ -433,7 +578,9 @@ static void I_Pico_ShutdownSound(void)
 
 static boolean I_Pico_InitSound(boolean _use_sfx_prefix)
 {
+#if !HEXEN
     use_sfx_prefix = _use_sfx_prefix;
+#endif
     s_mix_lock = spin_lock_instance(PICO_SPINLOCK_ID_OS1);
     for (int i = 0; i < NUM_SOUND_CHANNELS; i++) stop_channel(i);
     audio_set_fill_callback(I_MD_SoundFill);
@@ -445,7 +592,11 @@ static boolean I_Pico_InitSound(boolean _use_sfx_prefix)
  * is reprogrammed. */
 void I_MD_SoundStopAll(void)
 {
+#if HEXEN
+    for (int i = 0; i < NUM_SOUND_CHANNELS; i++) I_HX_StopSound(i);
+#else
     for (int i = 0; i < NUM_SOUND_CHANNELS; i++) stop_channel(i);
+#endif
 }
 
 static snddevice_t sound_pico_devices[] =
@@ -459,6 +610,10 @@ sound_module_t sound_md_module =
     arrlen(sound_pico_devices),
     I_Pico_InitSound,
     I_Pico_ShutdownSound,
+#if HEXEN /* the rest is by the functions above */
+    NULL,
+    I_Pico_UpdateSound,
+#else
     I_Pico_GetSfxLumpNum,
     I_Pico_UpdateSound,
     I_Pico_UpdateSoundParams,
@@ -466,6 +621,7 @@ sound_module_t sound_md_module =
     I_Pico_StopSound,
     I_Pico_SoundIsPlaying,
     I_Pico_PrecacheSounds,
+#endif
 };
 
 

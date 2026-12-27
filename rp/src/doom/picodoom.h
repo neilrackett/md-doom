@@ -26,6 +26,10 @@ void pd_add_column(pd_column_type type);
 void pd_add_masked_columns(uint8_t *ys, int seg_count);
 void pd_add_plane_column(int x, int yl, int yh, fixed_t scale, int floor, int fd_num);
 void pd_end_frame(int wipe_start);
+#if HEXEN
+/* Has add_columns add those from x1 to before x2 until it has had them all */
+void pd_draw_strips(void (*add_columns)(int x1, int x2));
+#endif
 uint8_t *pd_get_work_area(uint32_t *size);
 #if PICO_ON_DEVICE
 void pd_start_save_pause(void);

@@ -10,6 +10,8 @@ The SidecarTridge Multi-device is brilliant, but can it run DOOM?
 
 MD/DOOM brings full speed, fully playable Doom to your Atari ST via your SidecarT, in 16 colours on a colour monitor, in Doom's own 256 colours on a TT or a Falcon, or in 640×400 on a mono monitor like the SM124. Sound effects use the STE DMA chip if you have one or the YM2149 if you don't, and with DMA sound the YM2149 plays Doom's music too (without it, you choose music or sound effects).
 
+And not only DOOM, you can now play [Hexen](HEXEN.md) too!
+
 A big thanks to Graham Sanderson for [rp2040-doom](https://github.com/kilograham/rp2040-doom), which helped make this possible, and Jonas Eschenburg, whose [STDOOM](https://github.com/indyjo/STDOOM) colour palette MD/DOOM started out with.
 
 ## Installation
@@ -158,7 +160,7 @@ On an STE, or any other ST with DMA sound, the music and sound effects play thro
 
 Your SidecarT has only got 1,152KB available for both code and data, and the smallest we can compress the shareware WAD to is 1,758KB, so MD/DOOM loads level packs one at a time (maximum ~768KB each), which contain just the map, sprites, textures, flats and sounds needed. We also had to drop the help and credits screens, have monsters that always face you, and sound effects at 5 kHz.
 
-The release builds them for you, but if you'd like to build them yourself, `make packs` does it all: it downloads the shareware `DOOM1.WAD` and the source of rp2040-doom's `whd_gen` (both pinned, in `tools/build_data.sh`), builds the packs and the music, and zips them as the release ships them, into `dist/mddoom-level-packs.zip`. You'll need git, cmake, a C++ compiler and Python 3.
+The release builds them for you, but if you'd like to build them yourself, `make packs` does it all: it downloads the shareware `DOOM1.WAD` and the source of rp2040-doom's `whd_gen` (both pinned, in `tools/build_data.sh`), builds the packs and the music, and zips them as the release ships them, into `dist/doom/mddoom-level-packs.zip`. You'll need git, cmake, a C++ compiler and Python 3.
 
 To do it by hand, or with another WAD, you'll need [the `DOOM1.WAD` from the Shareware version of Doom](https://ia800601.us.archive.org/view_archive.php?archive=/26/items/doom-wads/Doom%20%28v1.9%29%20%28Demo%29.zip); it should work with the full level packs, but this is untested.
 
@@ -205,8 +207,12 @@ Sound: DMA refill or YM    ◄──$FA4100──  8-channel sfx + OPL2 music on
 Clone with `--recursive`, or run `git submodule update --init --recursive` before the first build.
 
 ```bash
-# Production build (pico_w), UUID from uuid.txt
-make build
+# Production builds (pico_w) of MD/DOOM and MD/Hexen
+make
+
+# Just one of them
+make doom
+make hexen
 
 # Debug build (bumps the patch version)
 make debug
@@ -214,6 +220,8 @@ make debug
 # Open a UART console on the debug probe
 make uart
 ```
+
+MD/DOOM is built in `dist/doom`, with its UUID from `uuid-doom.txt`, and [MD/Hexen](HEXEN.md) in `dist/hexen`, with its UUID from `uuid-hexen.txt`. The other commands are for MD/DOOM; add `HEXEN=1` for MD/Hexen.
 
 Flash and RAM are both nearly full; `AGENTS.md` has the budgets, the architecture notes and the improvements backlog.
 

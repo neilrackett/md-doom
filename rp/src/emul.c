@@ -165,7 +165,7 @@ void emul_start() {
   // ACONFIG_PARAM_FOLDER, default "/doom" from aconfig.c).
   SettingsConfigEntry *folder =
       settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
-  const char *folderName = folder ? folder->value : "/doom";
+  const char *folderName = folder ? folder->value : GAME_FOLDER;
 
   // The .cart_app_free buffers live inside the shared region's unused
   // hole. The linker script hard-codes that window (ld cannot read C

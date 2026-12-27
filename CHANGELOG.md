@@ -1,5 +1,18 @@
 # Changelog
 
+## MD/Hexen v1.0.0 (2026-12-27)
+
+- The four-level demo of Hexen, as an app of its own, released beside
+  MD/DOOM with its level packs. It has all three classes, saved games on
+  the SD card, music and sound effects. See HEXEN.md.
+
+## v1.1.15 (2026-12-27)
+
+- Pictures from the last level could be decoded with the wrong table
+  after the next one was loaded, and one more entry than there was room
+  for could be written to the list of what goes over the view. Both were
+  found with Hexen; neither was ever seen in Doom.
+
 ## v1.1.10 (2026-12-23)
 
 - Gamepads work, through any Xpad driver that runs from your AUTO

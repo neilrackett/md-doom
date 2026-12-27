@@ -95,7 +95,7 @@ static FIL s_file;
 static bool s_file_open;
 static bool s_looping;
 static bool s_pending;                   /* a song to open at the next pump */
-static char s_name[9];
+static char s_name[12]; /* MD/Hexen: "D_" and up to 8 */
 static char s_path[48];
 static uint32_t s_score_start, s_score_len, s_score_left;
 

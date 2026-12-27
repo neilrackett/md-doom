@@ -751,7 +751,7 @@ static void publish_begin(void) {
   } else {
     memset(cart + CART_HUD_PALETTE_OFFSET, 0, sizeof(s_hud.st));
   }
-  *(volatile uint16_t *)(cart + CART_SPLIT_OFFSET) = s_split;
+  *(volatile uint16_t *)(cart + CART_SPLIT_OFFSET) = s_split ? CART_SPLIT_WORD : 0;
 }
 
 #pragma GCC pop_options

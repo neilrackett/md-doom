@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "aconfig.h"
 #include "audio.h"
 #include "cart_shared.h"
 #include "commemul.h"
@@ -161,7 +162,7 @@ static void fb_render_static(void) {
   font_align(FONT_ALIGN_CENTER);
 
   font_move(160, 88);
-  font_print("MD/DOOM");
+  font_print("MD/" GAME_NAME);
   font_move(160, 104);
   font_print("STARTING UP...");
 }

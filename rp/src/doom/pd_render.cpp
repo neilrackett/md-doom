@@ -13,6 +13,15 @@
 #include "pico/divider.h"
 #include "image_decoder.h"
 #include <set>
+#if HEXEN
+/* MD/Hexen: the game is C++ */
+#include "hexen/h2def.h"
+#include "hexen/r_local.h"
+#include "hexen/hx_main.h"
+#include "v_video.h"
+#include "i_video.h"
+#include "z_zone.h"
+#else
 extern "C" {
 #include "doom/d_main.h"
 #include "doom/r_data.h"
@@ -31,6 +40,7 @@ extern "C" {
 #include "i_video.h"
 #include "z_zone.h"
 }
+#endif
 
 #include "debug.h" /* MD/DOOM: work-area reporting */
 // todo compare with and without
@@ -58,8 +68,10 @@ int16_t core1_fr_list;
 #if USE_CORE1_FOR_REGULAR
 semaphore_t core1_do_regular;
 #endif
+#if !HEXEN
 pre_wipe_state_t pre_wipe_state;
 static int16_t sub_gamestate;
+#endif
 // todo look at using scratch RAM for local linked lists/buffers (we sort of have this with stack)
 
 CU_REGISTER_DEBUG_PINS(flat_decode, patch_decode, full_render, render_thing, render_flat, start_end)
@@ -86,11 +98,13 @@ statsomizer patch_decoder_size("patch decoder size");
 
 extern "C" {
 #include "doomtype.h"
-#include "doom/r_local.h"
 #include "i_system.h"
 #include "w_wad.h"
 #include "z_zone.h"
+#if !HEXEN
+#include "doom/r_local.h"
 #include "doom/r_plane.h"
+#endif
 void I_UpdateSound(void);
 /* MD/DOOM */
 #include "audio.h"
@@ -108,8 +122,10 @@ void draw_cast_sprite(int sprite_lump);
 #pragma GCC optimize("O3")
 #endif
 
+#if !HEXEN
 wipestate_t wipestate;
 static uint8_t post_wipecount;
+#endif
 
 // todo these are only needed temporarily, so stack or "tmp buffer"
 static uint16_t flat_decoder_buf[WHD_FLAT_DECODER_MAX_SIZE];
@@ -797,21 +813,9 @@ static void push_down_x(int x, int new_index) {
 #endif
 }
 
-void pd_begin_frame() {
-    DEBUG_PINS_SET(start_end, 1);
-    if (gamestate == GS_LEVEL) {
-//        render_frame_index ^= 1;
-    }
-    render_frame_buffer = nullptr;
-#if 0 && !PICO_ON_DEVICE
-    printf("BEGIN FRAME %d rfb %p\n", render_frame_index, render_frame_buffer);
-#endif
-    /* MD/DOOM: Core 1 is the framework's job server; hand it this frame's
-     * pd_core1_loop, which returns once core0_done is seen. */
-    fb_core1_dispatch(pd_core1_job, nullptr);
-    sem_release(&core1_wake);
-    md_prof_begin(MD_PROF_RENDER);
-
+/* MD/DOOM: what pd_begin_frame does for the columns, apart, as MD/Hexen
+ * may draw a view in more than one go. */
+static void clear_columns() {
     reset_framedrawables();
 #if !PICO_ON_DEVICE
     textures.clear();
@@ -829,6 +833,24 @@ void pd_begin_frame() {
     render_col_count = 0;
     render_col_free = -1;
     pd_frame++;
+}
+
+void pd_begin_frame() {
+    DEBUG_PINS_SET(start_end, 1);
+    if (gamestate == GS_LEVEL) {
+//        render_frame_index ^= 1;
+    }
+    render_frame_buffer = nullptr;
+#if 0 && !PICO_ON_DEVICE
+    printf("BEGIN FRAME %d rfb %p\n", render_frame_index, render_frame_buffer);
+#endif
+    /* MD/DOOM: Core 1 is the framework's job server; hand it this frame's
+     * pd_core1_loop, which returns once core0_done is seen. */
+    fb_core1_dispatch(pd_core1_job, nullptr);
+    sem_release(&core1_wake);
+    md_prof_begin(MD_PROF_RENDER);
+
+    clear_columns();
     DEBUG_PINS_CLR(start_end, 1);
 }
 
@@ -880,8 +902,6 @@ void pd_init() {
 #if USE_CORE1_FOR_REGULAR
     sem_init(&core1_do_regular, 0, 1);
 #endif
-    memset(patch_hash_offsets, -1, sizeof(patch_hash_offsets));
-    patch_decoder_circular_buf_write_limit = PATCH_DECODER_CIRCULAR_BUFFER_SIZE;
 }
 
 void pd_add_span() {
@@ -1021,7 +1041,13 @@ void pd_add_masked_columns(uint8_t *ys, int seg_count) {
     assert(render_cols[rc_index].yl >= 0 && render_cols[rc_index].yl < MAIN_VIEWHEIGHT && render_cols[rc_index].yh >= 0 && render_cols[rc_index].yh < MAIN_VIEWHEIGHT);
 
     assert(ys[1] >= ys[0]);
+#if HEXEN
+    // some weapons are over 256 wide: the ninth bit of their columns is
+    // here, where it still sorts in front of anything in the level
+    render_cols[rc_index].scale = pd_flag & 2 ? dc_source.col >> 8 : iscale;
+#else
     render_cols[rc_index].scale = pd_flag & 2 ? 0 : iscale;
+#endif
     render_cols[rc_index].colormap_index = dc_colormap_index;
 #if !FORCE_ISCALE
     if (type != PDCOL_SKY) {
@@ -1075,7 +1101,11 @@ void pd_add_masked_columns(uint8_t *ys, int seg_count) {
         render_cols[rc_index].texturemid = DOWN_SHIFT(texturemid);
     }
     render_cols[rc_index].next = -1;
+#if HEXEN
+    if (pd_flag & PD_FLAG_STIPPLE) {
+#else
     if (dc_colormap_index < 0) {
+#endif
         push_down_x_fuzzy(dc_x, first_index);
     } else {
         push_down_x(dc_x, first_index);
@@ -1201,10 +1231,10 @@ static int16_t predraw_visplanes() {
     return free_list;
 }
 
-static void re_sort_regular_columns_by_fd_num() {
+static void re_sort_columns_by_fd_num(const int16_t *heads) {
     memset(fd_heads, -1, sizeof(fd_heads));
     for (int x = 0; x < SCREENWIDTH; x++) {
-        int16_t i = column_heads[x];
+        int16_t i = heads[x];
         while (i >= 0) {
             auto &c = render_cols[i];
             assert(c.texturemid != TEXTUREMID_PLANE);
@@ -1242,12 +1272,27 @@ static void clip_columns(int yl, int yh) {
     }
 }
 
+#if HEXEN
+#define translate_picnum(picnum) flat_translation(picnum)
+
+/* MD/Hexen: how far a flat that scrolls has gone. The specials are in
+ * threes, for its three speeds. */
+static void scroll_flat(int special, fixed_t &xfrac, fixed_t &yfrac) {
+    if (!special) return;
+    static const int8_t ways[8][2] = {{0, 1}, {-1, 0}, {0, -1}, {1, 0}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
+    const auto &way = ways[(special - 201) / 3];
+    const int offset = ((leveltime >> 1 & 63) << ((special - 201) % 3) & 63) * FRACUNIT;
+    xfrac += way[0] * offset;
+    yfrac += way[1] * offset;
+}
+#else
 static int translate_picnum(int picnum) {
     if (whd_flattospecial[picnum] != 0xff) {
         picnum = whd_specialtoflat[whd_flattranslation[whd_flattospecial[picnum]]];
     }
     return picnum;
 }
+#endif
 
 static uint8_t *decode_flat_to_slot(int cache_slot, int picnum) {
     uint8_t *flat_data = cached_flat0 - cache_slot * 4096;
@@ -1401,6 +1446,9 @@ static void flush_visplanes(int8_t *flatnum_next, int numvisplanes) {
                             xfrac = viewx + FastFixedMul(viewcosangle, distance);
                             yfrac = -viewy - FastFixedMul(viewsinangle, distance);
 #endif
+#if HEXEN
+                            scroll_flat(pl->special, xfrac, yfrac);
+#endif
                             int8_t colormap_index;
                             if (fixedcolormap) {
                                 colormap_index = fixedcolormap;
@@ -1521,6 +1569,12 @@ static void draw_visplanes(int16_t fr_list) {
         uint bit = 0;
         uint8_t *p0 = &render_frame_buffer[y * SCREENWIDTH];
         uint8_t *p = p0;
+#if HEXEN
+        /* MD/Hexen: only the strip being drawn has any, and it is whole bytes */
+        vp_end = vp + viewx2 / 8;
+        vp += viewx1 / 8;
+        p += viewx1;
+#endif
         while (vp != vp_end) {
 //            printf("y %d, x %d + %d = %02x\n", y, (int)(vp- &visplane_bit[y * (SCREENWIDTH / 8)]), bit, *vp);
             assert(bit < 8);
@@ -1638,6 +1692,27 @@ static inline void col_render(uint8_t *dest, uint count, const uint8_t *source, 
     } while (count--);
 #endif
 }
+
+#if HEXEN
+/* MD/Hexen: a sky is 200 rows, more than fit in the wrap at 128 above, and
+ * a view looking up goes past its top. */
+static inline void sky_col_render(uint8_t *dest, uint count, const uint8_t *source, int row, int last) {
+    uint8_t *const end = dest + (count + 1) * SCREENWIDTH;
+    for (; row < 0 && dest != end; row++, dest += SCREENWIDTH) *dest = source[0];
+    for (; row <= last && dest != end; row++, dest += SCREENWIDTH) *dest = source[row];
+    for (; dest != end; dest += SCREENWIDTH) *dest = source[last];
+}
+
+static inline void stipple_col_render(uint8_t *dest, uint count, const uint8_t *source, fixed_t frac, fixed_t fracstep,
+                                      const lighttable_t *colormap, uint skip) {
+    do {
+        if (!skip) *dest = colormap[source[(frac >> FRACBITS) & 127]];
+        skip ^= 1;
+        dest += SCREENWIDTH;
+        frac += fracstep;
+    } while (count--);
+}
+#endif
 
 struct patch_hash_entry_header {
     uint16_t patch_num;
@@ -1843,10 +1918,16 @@ const uint8_t *get_patch_decoder_table(uint patch_num, const uint16_t *decoder, 
     return patch_decoder_tmp + pos * 256;
 }
 
+/* MD/Hexen: translated is whether to leave out every other pixel instead */
 static void draw_patch_columns(int patch_num, int patch_head, int16_t *col_heads, uint8_t *col_height, int translated) {
     // fix up the sky scale (we had to preserve the original scale for column clipping/sorting)
     //  note: we do this as a rare edge case here, rather than checking in loops
-    if (patch_num == skytexture_patch) {
+#if HEXEN
+    const bool is_sky = R_IsSkyPatch(patch_num);
+#else
+    const bool is_sky = patch_num == skytexture_patch;
+#endif
+    if (is_sky) {
         for(int j=patch_head; j != -1;) {
             auto &c = render_cols[j & 0x7fffu];
             c.scale = 0x10000;
@@ -1866,6 +1947,12 @@ static void draw_patch_columns(int patch_num, int patch_head, int16_t *col_heads
     do {
         auto &c = render_cols[i & 0x7fffu];
         uint col = FROM_COL_HI_LO(c.col_hi, c.col_lo);
+#if HEXEN
+        if (c.scale == 1) {
+            col += 256;
+            c.scale = 0;
+        }
+#endif
         assert(col < pdi.w);
         int16_t tmp = col_heads[col];
         col_heads[col] = (int16_t)i;
@@ -1882,7 +1969,7 @@ static void draw_patch_columns(int patch_num, int patch_head, int16_t *col_heads
         fixed_t end = (texturemid + (c.yh - centery) * fracstep) >> FRACBITS;
         if (start < -1) {
 //            printf("Awooga\n");
-            end = 128; // todo gate on texture only (it should not happen otherwise)
+            end = is_sky ? h - 1 : 128; // todo gate on texture only (it should not happen otherwise)
         }
 //        printf("tm %08x fracstep %08x yl %d yh %d centery %d flan %08x end %d\n", texturemid, fracstep, c.yl, c.yh, centery, (texturemid + (c.yh - centery) * fracstep), end);
         if (end < 0) end = 0;
@@ -1950,7 +2037,28 @@ static void draw_patch_columns(int patch_num, int patch_head, int16_t *col_heads
                 pixels[h] = pixels[h-1];
             }
 
-            if (fixedcolormap || patch_num == skytexture_patch) {
+#if HEXEN
+            if (is_sky || translated) {
+                do {
+                    const auto &c = render_cols[i & 0x7fffu];
+                    uint8_t *p = render_frame_buffer + __mul_instruction(c.yl, SCREENWIDTH) + c.x +
+                                 ((i & 0x8000u) >> 7u);
+                    if (is_sky) {
+                        sky_col_render(p, c.yh - c.yl, pixels, (UP_SHIFT(c.texturemid) >> FRACBITS) + c.yl - centery, h - 1);
+                    } else {
+                        fixed_t fracstep = DDA_UP_SHIFT(c.scale);
+                        if (!fracstep) fracstep = 0x10000;
+                        fixed_t frac = UP_SHIFT(c.texturemid) + (c.yl - centery) * fracstep;
+                        stipple_col_render(p, c.yh - c.yl, pixels, frac, fracstep,
+                                           colormaps + 256 * (fixedcolormap ? fixedcolormap : c.colormap_index),
+                                           (c.x ^ c.yl) & 1);
+                    }
+                    i = c.next;
+                } while (i != -1);
+                continue;
+            }
+#endif
+            if (fixedcolormap || is_sky) {
 #if NO_USE_DC_COLORMAP
                 should_be_const lighttable_t *dc_colormap = colormaps + 256 * (patch_num == 1203 ? 0 : fixedcolormap);
 #endif
@@ -2379,6 +2487,7 @@ static void __noinline draw_regular_columns(int core) {
             if (id < 0) {
                 DEBUG_PINS_SET(render_thing, 1<<core);
                 int translated = 0;
+#if !HEXEN
                 if (fd_num == translated_fds[0]) {
                     translated = 1;
                 } else if (fd_num == translated_fds[1]) {
@@ -2386,6 +2495,7 @@ static void __noinline draw_regular_columns(int core) {
                 } else if (fd_num == translated_fds[2]) {
                     translated = 3;
                 }
+#endif
                 draw_patch_columns(-id, i, (int16_t*)buffer, buffer + WHD_PATCH_MAX_WIDTH * 2, translated);
                 DEBUG_PINS_CLR(render_thing, 1<<core);
             }
@@ -2393,6 +2503,21 @@ static void __noinline draw_regular_columns(int core) {
     }
 }
 
+#if HEXEN
+/* MD/Hexen: what is see-through, over all the rest. By now real_id is 0
+ * for every patch that has been drawn, so pd_end_frame keeps them. */
+static int16_t stipple_ids[MAX_FRAME_DRAWABLES];
+
+static void __noinline draw_fuzz_columns() {
+    re_sort_columns_by_fd_num(fuzzy_column_heads);
+    uint8_t *const buffer = (uint8_t *)__builtin_alloca(WHD_PATCH_MAX_WIDTH * 3);
+    for (int fd_num = 0; fd_num < num_framedrawables; fd_num++) {
+        /* a wall is never see-through */
+        if (fd_heads[fd_num] != -1 && stipple_ids[fd_num] < 0)
+            draw_patch_columns(-stipple_ids[fd_num], fd_heads[fd_num], (int16_t *)buffer, buffer + WHD_PATCH_MAX_WIDTH * 2, 1);
+    }
+}
+#else
 int8_t fuzzpos;
 
 static void draw_fuzz_columns() {
@@ -2426,6 +2551,7 @@ static void draw_fuzz_columns() {
         }
     }
 }
+#endif
 
 static void draw_splash(int patch_num, int top, int bottom, uint8_t *dest, int single_col = -1) {
     patch_decode_info pdi;
@@ -2498,6 +2624,7 @@ static void draw_splash(int patch_num, int top, int bottom, uint8_t *dest, int s
     }
 }
 
+#if !HEXEN
 extern "C" int M_Random();
 
 void maybe_draw_single_screen(int patch_num) {
@@ -2609,6 +2736,8 @@ void draw_fullscreen_background(int top, int bottom) {
     }
 }
 
+#endif
+
 static void uh_oh_discard_columns(int render_col_limit) {
 //    memset(render_frame_buffer, 0xfc, SCREENWIDTH * MAIN_VIEWHEIGHT); // not quite right in clip
     for (int x = 0; x < SCREENWIDTH * 2; x++) { // >= SCREENWIDTH these are fuzzy columns
@@ -2633,6 +2762,160 @@ static void uh_oh_discard_columns(int render_col_limit) {
         }
     }
 }
+
+/* The flats that fit after this frame's columns, up to flat0, the first. */
+static void size_flat_cache(uint8_t *flat0) {
+    if (cached_flat0 != flat0) {
+        // this should only happen coming in and out of wipe, so we trash all our flash slots
+        cached_flat0 = flat0;
+        memset(cached_flat_picnum, -1, sizeof(cached_flat_picnum));
+    }
+    int new_cache_flat_slots = 1 + ((int)(cached_flat0 - list_buffer - render_col_count * sizeof(pd_column))) / 4096;
+    if (new_cache_flat_slots < 1) {
+        // flat 0 - list_buffer - render_col_count * 12 == 4096
+        int render_col_limit = (cached_flat0 - list_buffer ) / sizeof(pd_column);
+//        printf("THIS IS A PROBLEM LIMIT TO %d cols\n", render_col_limit);
+        new_cache_flat_slots = 1;
+        uh_oh_discard_columns(render_col_limit);
+    }
+    for(int i=cached_flat_slots; i<new_cache_flat_slots; i++) {
+        cached_flat_picnum[i] = 0xff;
+    }
+    cached_flat_slots = new_cache_flat_slots;
+}
+
+/* All of the view but what is see-through, on both cores. */
+static void draw_view_columns() {
+    // render the visplane identifiers, freeing up the visplane columns (which we will use below)
+    int16_t fr_list = predraw_visplanes();
+
+    // ... now we can be parallel
+#if !USE_CORE1_FOR_FLATS
+    draw_visplanes(fr_list);
+#else
+    core1_fr_list = fr_list;
+    sem_release(&core1_do_flats);
+#endif
+    re_sort_columns_by_fd_num(column_heads);
+#if HEXEN
+    for (int i = 0; i < num_framedrawables; i++) stipple_ids[i] = framedrawables[i].real_id;
+#endif
+#if USE_CORE1_FOR_REGULAR
+    sem_release(&core1_do_regular);
+#endif
+    md_prof_end(MD_PROF_PRE);
+    md_prof_begin(MD_PROF_COLS);
+    draw_regular_columns(0);
+    md_prof_end(MD_PROF_COLS);
+    md_prof_begin(MD_PROF_JOIN);
+#if !DEMO1_ONLY
+    if (gamestate == GS_FINALE && finalestage == F_STAGE_CAST && !wipestate) {
+        // note we do this before core0_done so core1 is still playing music
+        int sprite_lump = F_CastSprite();
+        draw_cast_sprite(sprite_lump);
+    }
+#endif
+    sem_release(&core0_done);
+    sem_acquire_blocking(&core1_done);
+    fb_core1_wait(); /* MD/DOOM: join the framework job */
+    md_prof_end(MD_PROF_JOIN);
+}
+
+#if HEXEN
+void HX_DrawPage(const char *lump) {
+    draw_splash(W_GetNumForName(lump), 0, SCREENHEIGHT, frame_buffer[0]);
+}
+
+/* MD/Hexen: Doom's pd_end_frame up to where the view is done. The frame
+ * buffer is free by now, as I_MD_PresentFrame returns only then. */
+static void draw_columns() {
+    md_prof_end(MD_PROF_RENDER);
+    md_prof_begin(MD_PROF_PRE);
+    reclip_fuzz_columns();
+    render_frame_buffer = frame_buffer[0];
+
+    size_flat_cache(list_buffer + list_buffer_bytes - 4096);
+
+    for (int x4 = 0; x4 < SCREENWIDTH / 4; x4++) {
+        if (!(not_fully_covered_cols[x4 / 32] & (1u << (x4 & 31)))) continue;
+        uint32_t *dest = (uint32_t *)(render_frame_buffer + x4 * 4);
+        for (int y = 0; y < viewheight; y++, dest += SCREENWIDTH / 4) *dest = 0;
+    }
+
+    draw_view_columns();
+    draw_fuzz_columns();
+}
+
+/* MD/Hexen: some of Hexen's views need more columns than its levels leave
+ * memory for, so they are drawn in strips, side by side: each as wide as
+ * looks to fit, going by the last frame. One that does not is tried again,
+ * half as wide: nothing has been drawn by then. The last strip is left to
+ * pd_end_frame. */
+#define STRIP_STEP 8 /* what visplane_bit has in a byte */
+
+void pd_draw_strips(void (*add_columns)(int x1, int x2)) {
+    static uint16_t needed[SCREENWIDTH / STRIP_STEP]; /* columns, in the last frame */
+
+    for (int x1 = 0, x2; x1 < SCREENWIDTH; x1 = x2) {
+        int n = needed[x1 / STRIP_STEP];
+        for (x2 = x1 + STRIP_STEP; x2 < SCREENWIDTH; x2 += STRIP_STEP) {
+            n += needed[x2 / STRIP_STEP];
+            if (n > render_col_max * 7 / 8) break;
+        }
+        for (;;) {
+            add_columns(x1, x2);
+            uint32_t missing = 0;
+            for (uint i = 0; i < count_of(not_fully_covered_cols); i++) missing |= not_fully_covered_cols[i];
+            if (!missing || x2 - x1 == STRIP_STEP) break;
+            x2 = x1 + (((x2 - x1) / 2 + STRIP_STEP - 1) & -STRIP_STEP);
+            size_flat_cache(list_buffer + list_buffer_bytes - 4096); /* its columns went over some */
+            clear_columns();
+        }
+        /* Those in use now, and a share of those that were for a time */
+        int in_use = 0;
+        for (int x = x1; x < x2; x += STRIP_STEP) {
+            n = 0;
+            for (int i = x; i < x + STRIP_STEP; i++) {
+                for (int c = column_heads[i]; c >= 0; c = render_cols[c].next) n++;
+                for (int c = fuzzy_column_heads[i]; c >= 0; c = render_cols[c].next) n++;
+            }
+            needed[x / STRIP_STEP] = (uint16_t)n;
+            in_use += n;
+        }
+        for (int x = x1; x < x2 && in_use; x += STRIP_STEP)
+            needed[x / STRIP_STEP] = (uint16_t)(needed[x / STRIP_STEP] * render_col_count / in_use);
+        if (x2 < SCREENWIDTH) {
+            draw_columns();
+            pd_begin_frame();
+        }
+    }
+}
+
+/* MD/Hexen: as Doom's below, without its wipes, which Hexen has not, and
+ * its pages. What goes over the view is hx_main.cpp's. */
+void pd_end_frame(int wipe_start) {
+    (void)wipe_start;
+    draw_columns();
+    md_prof_begin(MD_PROF_OVERLAY);
+    NetUpdate();
+
+    sem_acquire_blocking(&display_frame_freed);
+    I_VideoBuffer = render_frame_buffer;
+    V_BeginPatchList(vpatchlists->overlays[render_overlay_index]);
+    HX_DrawOverlays();
+    V_EndPatchList();
+
+    next_video_type = VIDEO_TYPE_DOUBLE;
+    next_frame_index = 0;
+    next_overlay_index = render_overlay_index;
+    render_overlay_index ^= 1;
+    sem_release(&render_frame_ready);
+    md_prof_end(MD_PROF_OVERLAY);
+    md_prof_begin(MD_PROF_PRESENT);
+    I_MD_PresentFrame();
+    md_prof_end(MD_PROF_PRESENT);
+}
+#else
 void pd_end_frame(int wipe_start) {
     /* MD/DOOM: upstream's scan-out wipe needs its second buffer; the
      * platform melts the last published frame into this one instead. */
@@ -2774,29 +3057,8 @@ void pd_end_frame(int wipe_start) {
     if (wipestate) list_buffer_limit -= 4096;
     // we need to use the lower limit of this frame and the last since the final wipe frame may still be using the data
     uint8_t *this_time_limit = std::min(list_buffer_limit, last_list_buffer_limit);
-    if (cached_flat0 != this_time_limit - 4096) {
-        // this should only happen coming in and out of wipe, so we trash all our flash slots
-        cached_flat0 = this_time_limit - 4096;
-        memset(cached_flat_picnum, -1, sizeof(cached_flat_picnum));
-    }
-//    printf("CF0 %p ll %p ttl %p overall %p\n", cached_flat0, list_buffer_limit, this_time_limit, list_buffer + sizeof(list_buffer));
     last_list_buffer_limit = list_buffer_limit;
-
-    int new_cache_flat_slots = 1 + ((int)(cached_flat0 - list_buffer - render_col_count * sizeof(pd_column))) / 4096;
-    if (new_cache_flat_slots < 1) {
-        // flat 0 - list_buffer - render_col_count * 12 == 4096
-        int render_col_limit = (cached_flat0 - list_buffer ) / sizeof(pd_column);
-//        printf("THIS IS A PROBLEM LIMIT TO %d cols\n", render_col_limit);
-        new_cache_flat_slots = 1;
-        uh_oh_discard_columns(render_col_limit);
-    } else if (render_col_count == render_col_max) {
-        static int foo;
-//        printf("OOPS MAXXED OUT %d\n", foo++);
-    }
-    for(int i=cached_flat_slots; i<new_cache_flat_slots; i++) {
-        cached_flat_picnum[i] = 0xff;
-    }
-    cached_flat_slots = new_cache_flat_slots;
+    size_flat_cache(this_time_limit - 4096);
 
     if (showing_help) {
         // bit hacky, but does the job (we don't want to draw anything at all when fully covered
@@ -2816,36 +3078,7 @@ void pd_end_frame(int wipe_start) {
             }
         }
     }
-    // render the visplane identifiers, freeing up the visplane columns (which we will use below)
-    int16_t fr_list = predraw_visplanes();
-
-    // ... now we can be parallel
-#if !USE_CORE1_FOR_FLATS
-    draw_visplanes(fr_list);
-#else
-    core1_fr_list = fr_list;
-    sem_release(&core1_do_flats);
-#endif
-    re_sort_regular_columns_by_fd_num();
-#if USE_CORE1_FOR_REGULAR
-    sem_release(&core1_do_regular);
-#endif
-    md_prof_end(MD_PROF_PRE);
-    md_prof_begin(MD_PROF_COLS);
-    draw_regular_columns(0);
-    md_prof_end(MD_PROF_COLS);
-    md_prof_begin(MD_PROF_JOIN);
-#if !DEMO1_ONLY
-    if (gamestate == GS_FINALE && finalestage == F_STAGE_CAST && !wipestate) {
-        // note we do this before core0_done so core1 is still playing music
-        int sprite_lump = F_CastSprite();
-        draw_cast_sprite(sprite_lump);
-    }
-#endif
-    sem_release(&core0_done);
-    sem_acquire_blocking(&core1_done);
-    fb_core1_wait(); /* MD/DOOM: join the framework job */
-    md_prof_end(MD_PROF_JOIN);
+    draw_view_columns();
     md_prof_begin(MD_PROF_OVERLAY);
     draw_fuzz_columns();
     DEBUG_PINS_CLR(full_render, 1);
@@ -3020,6 +3253,7 @@ void pd_end_frame(int wipe_start) {
     sub_gamestate = 0;
     post_wipecount = 0;
 }
+#endif
 
 void pd_core1_loop() {
 #if PICO_ON_DEVICE
@@ -3071,6 +3305,12 @@ static void pd_set_work_area(uint8_t *buf, int bytes) {
     cached_flat_slots = 0;
     render_col_count = 0;
     render_col_free = -1;
+    /* MD/DOOM: and the patches' decoders, which are cached by lump number:
+     * in another level's pack that can be another picture. */
+    memset(patch_hash_offsets, -1, sizeof(patch_hash_offsets));
+    patch_decoder_circular_buf_write_pos = 0;
+    patch_decoder_circular_buf_write_limit = PATCH_DECODER_CIRCULAR_BUFFER_SIZE;
+    memset(patch_decoder_tmp_table_patch_numbers, 0, sizeof(patch_decoder_tmp_table_patch_numbers));
 }
 
 /* Take what the level left, bar the reserve, and never more than the

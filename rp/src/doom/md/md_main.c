@@ -21,11 +21,15 @@
 #include <string.h>
 
 #include "config.h"
+#if HEXEN
+#include "hexen/hx_c.h"
+#else
 #include "doom/doomstat.h"
 #include "doom/m_menu.h"
 #include "doom/r_data.h"
 #include "doom/s_sound.h"
 #include "doom/sounds.h"
+#endif
 #include "doomtype.h"
 #include "i_system.h"
 #include "v_video.h"
@@ -34,7 +38,12 @@
 
 #include "aconfig.h"
 #include "audio.h"
-#include "bg_mono.h" /* the 1-bit backdrop, defined here and only here */
+/* the 1-bit backdrop, defined here and only here */
+#if HEXEN
+#include "bg_mono_hexen.h"
+#else
+#include "bg_mono.h"
+#endif
 #include "debug.h"
 #include "doom_video.h"
 #include "fb.h"
@@ -43,7 +52,9 @@
 #include "pack.h"
 #include "settings/settings.h"
 
+#if !HEXEN
 extern void D_DoomMain(void);
+#endif
 extern void I_Init(void);
 extern void I_MD_PackChanged(void);
 extern void I_MD_SoundStopAll(void);
@@ -51,9 +62,11 @@ extern void V_ResetSharedPalettes(void);
 
 static uint8_t s_boot_pal[768];
 
-/* The map the pack in flash was built for, e.g. "E1M1"; empty if unknown. */
+/* The map the pack in flash was built for, e.g. "E1M1"; empty if unknown.
+ * MD/Hexen has one for each class ("MAP01F") and "TITLE", its first. */
 static char s_pack_map[8];
-static const char *s_folder = "/doom"; /* the app config's FOLDER, from emul.c */
+#define FIRST_PACK (HEXEN ? "TITLE" : "E1M1")
+static const char *s_folder = GAME_FOLDER; /* the app config's FOLDER, from emul.c */
 
 /* whd_gen names the WHX after its source WAD, so a pack built by
  * tools/levelpack.py announces its map in the header. */
@@ -61,13 +74,14 @@ static void read_pack_map(void) {
   s_pack_map[0] = '\0';
   if (!pack_present()) return;
   const whdheader_t *h = (const whdheader_t *)(pack_base() + 12);
-  if (h->name[0] == 'E' && h->name[2] == 'M') {
-    memcpy(s_pack_map, h->name, 4);
-    s_pack_map[4] = '\0';
-  }
+  size_t n = 0;
+  while (n < sizeof(s_pack_map) - 1 && h->name[n] > '.') n++;
+  memcpy(s_pack_map, h->name, n);
+  s_pack_map[n] = '\0';
 }
 
 /* The firmware's own screens: the logo and credit from desc/bg-mono.png
+ * (MD/Hexen: bg-mono-hexen.png)
  * with a message in the clear band between them (rows 81..194). PLAYPAL
  * index 4 is white and 0 black in Doom's palette (and in the boot palette
  * below), and the LUT maps them to the nearest pens. */
@@ -129,7 +143,7 @@ static void __attribute__((noreturn)) missing_pack_screen(const char *map) {
   font_move(160, BAND_TOP + 36);
   font_print("neilrackett.com/atarist");
   font_move(160, BAND_TOP + 48);
-  font_print("and copy them to the DOOM folder");
+  font_print("and copy them to the " GAME_NAME " folder");
   font_move(160, BAND_TOP + 60);
   font_print("on your SD card");
   doom_video_publish();
@@ -149,7 +163,8 @@ static void program_pack(const char *map) {
   snprintf(path, sizeof(path), "%s/%s.whx", s_folder, map);
   s_loading_map = map;
   extern bool I_MD_MusicFileMissing(const char *map);
-  s_music_missing = I_MD_MusicFileMissing(map);
+  /* MD/Hexen: its first song, as a map's is only known from its pack */
+  s_music_missing = I_MD_MusicFileMissing(HEXEN ? "HEXEN" : map);
   loading_screen(map, 0, 0);
 
   /* Silence for the duration, and not only for quiet's sake. The mixer
@@ -172,23 +187,48 @@ static void program_pack(const char *map) {
   if (audio_core >= 0) audio_start_vbl_timer(audio_core);
 }
 
-void I_MD_LoadLevelPack(int ep, int mp) {
-  char map[8];
-  snprintf(map, sizeof(map), "E%dM%d", ep, mp);
-  if (strcmp(map, s_pack_map) == 0) return;
+/* Puts another pack in flash. False if it is the one that is there. */
+static bool load_pack(const char *map) {
+  if (strcmp(map, s_pack_map) == 0) return false;
 
   DPRINTF("level pack: %s -> %s\n", s_pack_map, map);
   I_MD_SoundStopAll();
   /* The intermission's song too, and silenced before Core 1 is held
    * still for the programming; S_Start starts the level's after. */
+#if HEXEN
+  extern void I_StopSong(void);
+  I_StopSong();
+#else
   S_StopMusic();
+#endif
   extern void I_MD_MusicWaitSilent(void);
   I_MD_MusicWaitSilent();
   doom_video_set_playpal(s_boot_pal); /* plain black and white for the loading screen */
   program_pack(map);
+  W_AddFile("");
+  I_MD_PackChanged();
+  return true;
+}
+
+#if HEXEN
+/* MD/Hexen: the game does its share of what comes after, once the level
+ * that was in the old pack is out of the zone. */
+void I_HX_LoadLevelPack(int map, int pclass) {
+  char name[8];
+  snprintf(name, sizeof(name), "MAP%02d%c", map, "FCM"[pclass]);
+  load_pack(name);
+}
+
+void I_HX_LoadTitlePack(void) { load_pack(FIRST_PACK); }
+
+const char *I_HX_Folder(void) { return s_folder; }
+#else
+void I_MD_LoadLevelPack(int ep, int mp) {
+  char map[8];
+  snprintf(map, sizeof(map), "E%dM%d", ep, mp);
+  if (!load_pack(map)) return;
 
   /* Re-point everything resolved against the previous pack. */
-  W_AddFile("");
   R_InitData();
   /* F_SKY1 was numbered against the pack that has just gone; see
    * G_MD_ResolveSkyFlat. */
@@ -198,13 +238,17 @@ void I_MD_LoadLevelPack(int ep, int mp) {
     sfx_mut(&S_sfx[i])->lumpnum = -1;
   }
   V_ResetSharedPalettes();
-  I_MD_PackChanged();
 }
+#endif
 
 void doomgame_start(const char *folder) {
   if (folder && folder[0]) s_folder = folder;
   extern void I_MD_MusicSetFolder(const char *folder);
   I_MD_MusicSetFolder(s_folder); /* the songs live beside the packs */
+#if HEXEN
+  extern void I_MD_SoundOpen(const char *folder);
+  I_MD_SoundOpen(s_folder);
+#endif
 
   /* Until the engine installs PLAYPAL, give the reducer a palette that
    * makes the firmware's screens legible: 0 black, 1..15 white, then
@@ -220,8 +264,8 @@ void doomgame_start(const char *folder) {
   /* Boot into E1M1. If flash still holds it from last time, skip the
    * (several seconds of) programming. */
   read_pack_map();
-  if (strcmp(s_pack_map, "E1M1") != 0) {
-    program_pack("E1M1");
+  if (strcmp(s_pack_map, FIRST_PACK) != 0) {
+    program_pack(FIRST_PACK);
   }
 
   /* The dither and screen size chosen last time (keypad *, and - and
@@ -238,7 +282,11 @@ void doomgame_start(const char *folder) {
 
   DPRINTF("D_DoomMain\n");
   I_Init();
+#if HEXEN
+  HX_Main();
+#else
   D_DoomMain(); /* never returns */
+#endif
 }
 
 /* Remember the dither and screen size across sessions.
@@ -264,8 +312,10 @@ void I_MD_FlushVideoSettings(void) {
 /* Save games: none yet (the upstream slots live at the top of flash,
  * which here belongs to the Booster). The menu sees no saved games and a
  * save quietly fails. The SD card is the place for them later. */
+#if !HEXEN
 #include "doom/p_saveg.h"
-#if PICO_ON_DEVICE
+#endif
+#if PICO_ON_DEVICE && !HEXEN
 void P_SaveGameGetExistingFlashSlotAddresses(flash_slot_info_t *slots, int count) {
   for (int i = 0; i < count; i++) {
     slots[i].data = NULL;
