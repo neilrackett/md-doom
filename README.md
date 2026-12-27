@@ -4,11 +4,13 @@
 
 The [SidecarTridge Multi-device](https://sidecartridge.com) is brilliant, but can it run DOOM?
 
-[Neil Rackett](https://neilrackett.com/atarist) decided to find out! It can, and it can run Heretic and Hexen too.
+[Neil Rackett](https://neilrackett.com/atarist) decided to find out!
 
-These are three microfirmware apps for your SidecarT, built from this one repository. The SidecarT's own processor runs the game, and your Atari shows the picture, plays the sound and reads the controls, so they run at full speed on any ST. You can have all three installed at once.
+## Introduction
 
-- **16 colours** on an ST or STE, chosen afresh for every frame, **256 colours** on a TT or Falcon, and **640×400** on a mono monitor like the SM124
+DOOM, Heretic and Hexen running at full speed, in full detail with every sound effect and OPL2 music track on every ST, TT and Falcon.
+
+- **16 colours** on an ST or STE, **256** on a TT or Falcon, and **monochrome** in ST high res
 - **Sound effects and OPL2 music together**, through DMA sound if you have it or the YM2149 if you don't
 - **Keyboard, mouse, joystick and gamepad** controls, with rumble
 
