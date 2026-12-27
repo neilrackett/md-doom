@@ -175,7 +175,11 @@ tos_name			macro
 					ifne HEXEN
 					dc.b "MDHEXEN.TOS"
 					else
+					ifne HERETIC
+					dc.b "MDHERTIC.TOS"
+					else
 					dc.b "MDDOOM.TOS"
+					endc
 					endc
 					endm
 
@@ -641,7 +645,11 @@ msg_name macro	; what the game being built is called, at the start of a line
 	ifne HEXEN
 	dc.b "MD/Hexen"
 	else
+	ifne HERETIC
+	dc.b "MD/Heretic"
+	else
 	dc.b "MD/DOOM"
+	endc
 	endc
 	endm
 

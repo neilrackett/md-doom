@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * File: whd_gen_hexen.cpp
- * Description: whd_gen for MD/Hexen's level packs (tools/hexenpack.py).
+ * Description: whd_gen for MD/Hexen's and MD/Heretic's level packs
+ *              (tools/ravenpack.py).
  *
  * rp2040-doom's whd_gen knows Doom's sprites, textures, vpatches, sounds
  * and map format by name. Its compressors are what matters here and they
@@ -11,7 +12,7 @@
  * source whole, unpatched, and gives it another main(): the names come
  * from a list the pack tool writes, and every lump that is not art or
  * sound is passed through as it is, because the pack tool has already put
- * it in the form the engine reads (rp/src/doom/hexen/hx_map.h).
+ * it in the form the engine reads (rp/src/doom/raven/hx_map.h).
  *
  *   whd_gen_hexen IN.wad OUT.whx NAMES.txt
  *

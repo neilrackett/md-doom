@@ -24,7 +24,7 @@
 
 #include "h2def.h"
 #include "am_map.h"
-#include "hx_c.h"
+#include "hx_main.h"
 #include "p_local.h"
 #include "s_sound.h"
 
@@ -36,17 +36,13 @@ int ArtifactFlash;
 static int HealthMarker;
 static player_t *CPlayer;
 
-// The cheats: the last keys typed, and what they are looked for in. A
-// question mark is any key, given to the function.
+// The cheats, as HX_CheatArgs wants them
 typedef struct
 {
     void (*func) (player_t * player, const char *args);
     const char *full;
     const char *demo;
 } Cheat_t;
-
-#define CHEAT_KEYS 24
-static char typed[CHEAT_KEYS];
 
 void SB_SetClassData(void)
 {
@@ -112,24 +108,6 @@ static void DrINumber(int val, int x, int y, int font)
     if (val > 9 && val <= 99)
         V_DrawPatch(x + 8, y, font + val / 10);
     V_DrawPatch(x + 16, y, font + val % 10);
-}
-
-static void DrBDigit(int digit, int x, int y)
-{
-    const int patch = VPATCH_FONTB + 15 + digit;
-
-    V_DrawPatch(x + 6 - vpatch_width(resolve_vpatch_handle(patch)) / 2, y, patch);
-}
-
-static void DrBNumber(int val, int x, int y)
-{
-    if (val < 0)
-        val = 0;
-    if (val > 99)
-        DrBDigit(val / 100 % 10, x, y);
-    if (val > 9)
-        DrBDigit(val / 10 % 10, x + 12, y);
-    DrBDigit(val % 10, x + 24, y);
 }
 
 static void DrSmallNumber(int val, int x, int y)
@@ -274,7 +252,7 @@ static void DrawKeyBar(void)
 
 static void DrawFullScreenStuff(void)
 {
-    DrBNumber(CPlayer->mo->health, 5, 180);
+    HX_DrawBigNumber(CPlayer->mo->health, 5, 180);
     if (inventory)
     {
         for (int i = 0; i < 7; i++)
@@ -682,20 +660,6 @@ static const Cheat_t Cheats[] = {
     {CheatRevealFunc, "mapsco", "reveal"},
 };
 
-// How many of the keys typed last a cheat is, or 0 if they are not it
-static int CheatTyped(const char *cheat)
-{
-    const int len = strlen(cheat);
-    const char *const keys = typed + CHEAT_KEYS - len;
-
-    for (int i = 0; i < len; i++)
-    {
-        if (cheat[i] != keys[i] && (cheat[i] != '?' || !keys[i]))
-            return 0;
-    }
-    return len;
-}
-
 boolean SB_Responder(event_t * event)
 {
     player_t *const player = &players[consoleplayer];
@@ -703,16 +667,14 @@ boolean SB_Responder(event_t * event)
 
     if (event->type != ev_keydown || gameskill == sk_nightmare || player->health <= 0)
         return false;
-    memmove(typed, typed + 1, CHEAT_KEYS - 1);
-    typed[CHEAT_KEYS - 1] = event->data1;
+    HX_TypeCheat(event->data1);
     for (size_t i = 0; i < arrlen(Cheats); i++)
     {
-        const char *const cheat = gamemode == shareware ? Cheats[i].demo : Cheats[i].full;
-        const int len = CheatTyped(cheat);
+        const char *const args = HX_CheatArgs(gamemode == shareware ? Cheats[i].demo : Cheats[i].full);
 
-        if (len)
+        if (args)
         {
-            Cheats[i].func(player, typed + CHEAT_KEYS - len + strcspn(cheat, "?"));
+            Cheats[i].func(player, args);
             S_StartSound(NULL, SFX_PLATFORM_STOP);
             eat = true;
         }

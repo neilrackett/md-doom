@@ -1,7 +1,7 @@
 name: PR
 
 # Does it build? That is the whole job. This runs the same `make` and
-# `make packs` as release.yml, for both games, so a PR that would break
+# `make packs` as release.yml, for all three games, so a PR that would break
 # the release (a level pack too big to load, say) fails here instead,
 # but it tags nothing, publishes nothing and keeps no artifacts. There
 # is no host test suite in this repo -- verification is a build, a UF2
@@ -12,14 +12,15 @@ on:
     branches:
       - main
     # Documentation and the EmuMD host build (emu/, including the
-    # submodule, mdfw.ini and hexen.ini) are not part of the firmware, so a change
-    # to nothing else does not need building. Keep this list the same in
-    # pr.yml and release.yml.
+    # submodule, mdfw.ini, hexen.ini and heretic.ini) are not part of the
+    # firmware, so a change to nothing else does not need building. Keep
+    # this list the same in pr.yml and release.yml.
     paths-ignore:
       - '**.md'
       - 'emu/**'
       - 'mdfw.ini'
       - 'hexen.ini'
+      - 'heretic.ini'
 
 # Read-only: this workflow runs code from a contributor's branch, so it
 # gets nothing it does not need. release.yml holds the write token.
@@ -56,11 +57,12 @@ jobs:
     - name: Install the Pico Toolchain
       # The runner image ships Google's Chrome apt source, which has
       # served mismatched index files and failed `apt update` outright.
-      # Nothing here needs it.
+      # Nothing here needs it. libarchive-tools is the bsdtar that
+      # tools/build_data.sh unpacks Heretic's installer with.
       run: |
           sudo grep -l dl.google.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f
           sudo DEBIAN_FRONTEND=noninteractive apt update || true
-          sudo DEBIAN_FRONTEND=noninteractive apt install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi build-essential libstdc++-arm-none-eabi-newlib
+          sudo DEBIAN_FRONTEND=noninteractive apt install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi build-essential libstdc++-arm-none-eabi-newlib libarchive-tools
 
     - name: Install AtariST Toolkit Docker image
       # Latest, for the same reason release.yml tracks it: the v1.0.0
@@ -71,17 +73,19 @@ jobs:
 
     - name: Cache the WADs
       # tools/build_data.sh fetches DOOM1.WAD from ataritt-doom's release,
-      # and the Hexen demo's HEXEN.WAD from an idgames mirror, and checks
-      # each against the checksum it pins (fetching it again if that ever
-      # changes), so the cache only saves the downloads.
+      # and the Hexen demo's HEXEN.WAD and the shareware HERETIC1.WAD from
+      # an idgames mirror, and checks each against the checksum it pins
+      # (fetching it again if that ever changes), so the cache only saves
+      # the downloads.
       uses: actions/cache@v4
       with:
         path: |
           build/data/DOOM1.WAD
           build/data/HEXEN.WAD
-        key: doom1-wad-v1.9-shareware-hexen-wad-demo
+          build/data/HERETIC1.WAD
+        key: doom1-wad-v1.9-shareware-hexen-wad-demo-heretic1-wad-v1.2-shareware
 
-    - name: Build both games
+    - name: Build all three games
       # No UUIDs on purpose. The Makefile falls back to the sample UUID,
       # which is all a build check needs, and it keeps this working for
       # pull requests from forks, where secrets are not available.
@@ -96,3 +100,4 @@ jobs:
       run: |
         make packs
         HEXEN=1 make packs
+        HERETIC=1 make packs

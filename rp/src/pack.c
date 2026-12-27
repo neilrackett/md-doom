@@ -36,6 +36,14 @@ bool pack_present(void) {
   return memcmp(pack_base(), "IWHX", 4) == 0;
 }
 
+static void program(uint32_t offset, const uint8_t *data, uint32_t len) {
+  fb_core1_park();
+  const uint32_t ints = save_and_disable_interrupts();
+  flash_range_program(offset, data, len);
+  restore_interrupts(ints);
+  fb_core1_unpark();
+}
+
 bool pack_load(const char *path, pack_progress_cb_t progress) {
   FIL f;
   if (f_open(&f, path, FA_READ) != FR_OK) {
@@ -60,11 +68,15 @@ bool pack_load(const char *path, pack_progress_cb_t progress) {
   /* One erase for the whole image: the SDK promotes a 64 KB-aligned
    * range to block erases, several times faster than sector by sector. */
   fb_core1_park();
-  uint32_t ints = save_and_disable_interrupts();
+  const uint32_t ints = save_and_disable_interrupts();
   flash_range_erase(base, erase_len);
   restore_interrupts(ints);
   fb_core1_unpark();
 
+  /* The first page, with what pack_present looks for, goes in last: a
+   * reset or power-off part of the way must not leave half a pack that the
+   * next start takes for a whole one. */
+  uint8_t first[FLASH_PAGE_SIZE];
   uint8_t *staging = fb_chunked_buffer;
   uint32_t done = 0;
   bool ok = true;
@@ -80,12 +92,12 @@ bool pack_load(const char *path, pack_progress_cb_t progress) {
      * 0xFF, which is also what an absent byte should read as. */
     uint32_t prog = (br + FLASH_PAGE_SIZE - 1u) & ~(uint32_t)(FLASH_PAGE_SIZE - 1u);
     if (prog > br) memset(staging + br, 0xFF, prog - br);
+    if (done == 0) {
+      memcpy(first, staging, sizeof(first));
+      memset(staging, 0xFF, sizeof(first));
+    }
 
-    fb_core1_park();
-    ints = save_and_disable_interrupts();
-    flash_range_program(base + done, staging, prog);
-    restore_interrupts(ints);
-    fb_core1_unpark();
+    program(base + done, staging, prog);
 
     done += br;
     if (progress) progress(done, size);
@@ -94,6 +106,7 @@ bool pack_load(const char *path, pack_progress_cb_t progress) {
   f_close(&f);
 
   if (ok && done >= size) {
+    program(base, first, sizeof(first));
     s_loaded = size;
     DPRINTF("pack_load: '%s' %lu bytes programmed\n", path, (unsigned long)size);
     return true;

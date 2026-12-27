@@ -27,8 +27,8 @@
 #include "audio.h"
 #include "cart_shared.h"
 #include "constants.h"
-#if HEXEN
-#include "hexen/hx_c.h"
+#if RAVEN
+#include "raven/hx_c.h"
 #define show_message(text) HX_ShowMessage(text)
 #define menuactive HX_MenuUp()
 #else
@@ -124,15 +124,16 @@ static const uint8_t s_pad_keys[PAD_CONTEXTS][PAD_BUTTONS] = {
     /* up, down, left, right, South, East, North, West, left shoulder,
      * right shoulder, left trigger, right trigger, Select, Start, and the
      * joystick's fire or the right mouse button */
-#if HEXEN
+#if RAVEN
     /* MD/Hexen: with sticks the d-pad picks an artifact and East uses it,
      * and South jumps; without, West uses it and the shoulders pick the
-     * next weapon and artifact. */
-    {KEY_UPARROW, KEY_DOWNARROW, '[', ']', '/', KEY_ENTER,
+     * next weapon and artifact. MD/Heretic: nobody jumps, so South uses
+     * and opens as West does. */
+    {KEY_UPARROW, KEY_DOWNARROW, '[', ']', HEXEN ? '/' : ' ', KEY_ENTER,
      PAD_KEY_NEXTWEAPON, ' ', PAD_KEY_PREVWEAPON, PAD_KEY_NEXTWEAPON,
      KEY_RSHIFT, KEY_RCTRL, KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_RCTRL,
-     ' ', '/', KEY_ENTER, PAD_KEY_NEXTWEAPON, ']', KEY_RSHIFT, KEY_RCTRL,
+     ' ', HEXEN ? '/' : PAD_KEY_PREVWEAPON, KEY_ENTER, PAD_KEY_NEXTWEAPON, ']', KEY_RSHIFT, KEY_RCTRL,
      KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
 #else
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, ' ',
@@ -206,7 +207,19 @@ void I_Tactile(int on, int off, int total) {
 /* The player fires, saws or lands a punch (p_pspr.c). The chaingun, plasma
  * rifle and chainsaw come round again before theirs is over. */
 void I_MD_WeaponRumble(int weapon) {
-#if HEXEN
+#if HERETIC
+  static const uint8_t kick[9][3] = {
+      {120, 60, 10},   /* staff */
+      {40, 140, 10},   /* elven wand */
+      {200, 120, 12},  /* ethereal crossbow */
+      {60, 160, 10},   /* dragon claw */
+      {30, 130, 10},   /* hellstaff */
+      {255, 80, 16},   /* phoenix rod */
+      {200, 80, 14},   /* firemace */
+      {90, 140, 10},   /* gauntlets of the necromancer */
+      {90, 40, 10},    /* beak */
+  };
+#elif HEXEN
   /* MD/Hexen: four for each class, then the pig's (p_pspr.cpp) */
   static const uint8_t kick[13][3] = {
       {120, 60, 10},   /* gauntlets */
@@ -243,7 +256,7 @@ void I_MD_WeaponRumble(int weapon) {
  * key it pressed, whatever it would press by then, so closing a menu
  * with one neither fires nor leaves a key down. */
 static void poll_joystick(void) {
-#if HEXEN
+#if RAVEN
   const bool message = HX_AsksYesNo();
 #else
   extern int messageToPrint;

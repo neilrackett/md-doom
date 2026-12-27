@@ -39,8 +39,8 @@
 #include "w_wad.h"
 #include "z_zone.h"
 
-#if HEXEN
-#include "hexen/hx_c.h"
+#if RAVEN
+#include "raven/hx_c.h"
 #elif USE_WHD
 
 #include "doom/r_data.h"
@@ -69,7 +69,7 @@ static_assert(VPATCH_STCFN033 < 256, "");
 should_be_const byte *tinttable = NULL;
 #endif
 
-#if USE_WHD && !HEXEN /* MD/Hexen: every picture has its own palette */
+#if USE_WHD && !RAVEN /* MD/Hexen: every picture has its own palette */
 const uint8_t vpatch_for_shared_palette[NUM_SHARED_PALETTES] = {VPATCH_STBAR, VPATCH_STCFN033, VPATCH_WIBP1};
 static const uint8_t *shared_palette8[NUM_SHARED_PALETTES];
 #endif
@@ -167,7 +167,7 @@ void V_SetPatchClipCallback(vpatchclipfunc_t func)
 
 #if USE_WHD
 
-#if !HEXEN
+#if !RAVEN
 /* MD/DOOM: the shared palettes point into the WHX; forget them when the pack
  * in flash changes so V_DrawPatchList re-resolves them. */
 void V_ResetSharedPalettes(void) {
@@ -190,7 +190,7 @@ void V_EndPatchList(void) {
 #endif
 
 void V_DrawPatchList(const vpatchlist_t *patchlist) {
-#if !HEXEN
+#if !RAVEN
     if (!shared_palette8[0]) {
         for (int i = 0; i < NUM_SHARED_PALETTES; i++) {
             patch_t *patch = resolve_vpatch_handle(vpatch_for_shared_palette[i]);
@@ -204,7 +204,7 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
     for (int l = 1; l < patchlist[0].header.size; l++) {
         uint8_t *orig = dest_screen + (patchlist[l].entry.y) * SCREENWIDTH + patchlist[l].entry.x;
         const patch_t *patch = resolve_vpatch_handle(patchlist[l].entry.patch_handle);
-#if HEXEN
+#if RAVEN
         const uint8_t *const pal = vpatch_palette(patch);
 #else
         const uint8_t *pal;
@@ -387,7 +387,7 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
                 assert(type == vp8_runs_clipped || type == vp4_solid_clipped);
                 continue;
         }
-#if HEXEN
+#if RAVEN
         /* MD/Hexen: nothing repeats; it is how many of a mana vial's rows are
          * empty, or one of the two ways to be faint. */
         if (repeat >= HX_PATCH_FAINT) {
@@ -426,7 +426,7 @@ void V_DrawPatch(int x, int y, vpatch_handle_large_t patch) {
 }
 
 void V_DrawPatchN(int x, int y, vpatch_handle_large_t patch_handle, int repeat) {
-#if HEXEN
+#if RAVEN
     if (!vpatch_present(patch_handle)) return;
 #endif
     int count;
@@ -491,7 +491,7 @@ void V_DrawPatchN(int x, int y, vpatch_handle_large_t patch_handle, int repeat) 
         } while (repeat--);
 #else
     assert(vpatchlist);
-#if HEXEN
+#if RAVEN
     /* MD/Hexen: a page of text is more than the list holds */
     if (vpatchlist[0].header.size == vpatchlist[0].header.max) {
         vpatch_clip_top = 0;

@@ -27,7 +27,7 @@ set(WHD_GEN_COMMON
   ${SRC}/whd_gen/huff.cpp ${SRC}/whd_gen/lodepng.cpp ${SRC}/whd_gen/compress_mus.cpp
   ${SRC}/tiny_huff.c ${SRC}/musx_decoder.c ${SRC}/image_decoder.c ${SRC}/adpcm-xq/adpcm-lib.c)
 add_executable(whd_gen ${SRC}/whd_gen/whd_gen.cpp ${WHD_GEN_COMMON})
-# The same compressors with Hexen's names and maps (see whd_gen_hexen.cpp).
+# The same compressors with Hexen's and Heretic's names and maps (see whd_gen_hexen.cpp).
 add_executable(whd_gen_hexen whd_gen_hexen.cpp ${WHD_GEN_COMMON})
 foreach(TOOL whd_gen whd_gen_hexen)
 target_compile_definitions(${TOOL} PRIVATE IS_WHD_GEN=1)

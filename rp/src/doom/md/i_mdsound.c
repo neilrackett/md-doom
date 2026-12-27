@@ -24,12 +24,12 @@
 
 #include <string.h>
 #include <assert.h>
-#if HEXEN
+#if RAVEN
 #include <stdio.h>
 #include "debug.h"
 #include "ff.h"
-#include "hexen/hx_c.h"
-#include "hexen/hx_map.h"
+#include "raven/hx_c.h"
+#include "raven/hx_map.h"
 #else
 #include <doom/sounds.h>
 #endif
@@ -61,7 +61,7 @@ static audio_mode_t s_mode_for_steps = AUDIO_MODE_SILENT;
 typedef struct channel_s channel_t;
 
 
-#if HEXEN
+#if RAVEN
 /* MD/Hexen: 167 sounds are more than fit in flash beside a level, so each
  * plays from SOUNDS.DAT on the SD card through a ring of its own, topped
  * up a frame at a time. At 5512 Hz a block lasts 45 ms. */
@@ -71,7 +71,7 @@ typedef struct channel_s channel_t;
 
 struct channel_s
 {
-#if HEXEN
+#if RAVEN
     uint8_t ring[SOUND_RING];
     uint16_t head, tail; /* bytes read, and played, of the sound's; the game
                           * core writes the first, the mixer the second */
@@ -125,7 +125,7 @@ static const int index_table[] = {
 static boolean sound_initialized = false;
 static channel_t channels[NUM_SOUND_CHANNELS];
 
-#if !HEXEN
+#if !RAVEN
 static boolean use_sfx_prefix;
 #endif
 
@@ -217,7 +217,7 @@ static inline uint32_t low_pass_alpha256(uint32_t sample_freq) {
 }
 #endif
 
-#if HEXEN
+#if RAVEN
 static inline void stop_stream(channel_t *channel) {
     channel->length = 0;
     channel->decompressed_size = 0;
@@ -252,7 +252,7 @@ static void decompress_buffer(channel_t *channel) {
 
 #endif
 
-#if !HEXEN
+#if !RAVEN
 static boolean init_channel_for_sfx(channel_t *ch, const sfxinfo_t *sfxinfo, int pitch)
 {
     int lumpnum = sfx_mut(sfxinfo)->lumpnum;
@@ -380,7 +380,7 @@ static boolean I_Pico_SoundIsPlaying(int channel)
     return is_channel_playing(channel);
 }
 
-#else /* HEXEN */
+#else /* RAVEN */
 static FIL s_sounds;
 static bool s_sounds_open;
 static uint32_t s_sounds_crc;
@@ -525,7 +525,7 @@ static void I_MD_SoundMixLocked(uint32_t nsamp, audio_mode_t mode)
 
     uint32_t playing = 0;
     for (int ch = 0; ch < NUM_SOUND_CHANNELS; ch++) {
-#if HEXEN
+#if RAVEN
         if (channels[ch].length && !is_channel_playing(ch)) decompress_buffer(&channels[ch]);
 #endif
         if (!is_channel_playing(ch)) continue;
@@ -535,7 +535,7 @@ static void I_MD_SoundMixLocked(uint32_t nsamp, audio_mode_t mode)
         /* Mono: the louder side, so a sound to one side keeps its level. */
         int vol = channel->left > channel->right ? channel->left : channel->right;
         uint offset_end = channel->decompressed_size * 65536;
-#if !HEXEN
+#if !RAVEN
         if (channel->offset >= offset_end) {
             stop_channel(ch);
             continue;
@@ -578,7 +578,7 @@ static void I_Pico_ShutdownSound(void)
 
 static boolean I_Pico_InitSound(boolean _use_sfx_prefix)
 {
-#if !HEXEN
+#if !RAVEN
     use_sfx_prefix = _use_sfx_prefix;
 #endif
     s_mix_lock = spin_lock_instance(PICO_SPINLOCK_ID_OS1);
@@ -592,7 +592,7 @@ static boolean I_Pico_InitSound(boolean _use_sfx_prefix)
  * is reprogrammed. */
 void I_MD_SoundStopAll(void)
 {
-#if HEXEN
+#if RAVEN
     for (int i = 0; i < NUM_SOUND_CHANNELS; i++) I_HX_StopSound(i);
 #else
     for (int i = 0; i < NUM_SOUND_CHANNELS; i++) stop_channel(i);
@@ -610,7 +610,7 @@ sound_module_t sound_md_module =
     arrlen(sound_pico_devices),
     I_Pico_InitSound,
     I_Pico_ShutdownSound,
-#if HEXEN /* the rest is by the functions above */
+#if RAVEN /* the rest is by the functions above */
     NULL,
     I_Pico_UpdateSound,
 #else

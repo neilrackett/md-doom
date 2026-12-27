@@ -11,20 +11,21 @@
 #   tools/build_data.sh [OUT.zip]     (default dist/doom/mddoom-level-packs.zip)
 #
 # or, with HEXEN=1, MD/Hexen's, under hexen/
-# (dist/hexen/mdhexen-level-packs.zip).
+# (dist/hexen/mdhexen-level-packs.zip), or, with HERETIC=1, MD/Heretic's,
+# under heretic/ (dist/heretic/mdheretic-level-packs.zip).
 #
 # Everything it needs it fetches into build/data, pinned: the shareware
-# DOOM1.WAD, or the HEXEN.WAD of Hexen's demo, by its checksum, and
-# whd_gen's source (rp2040-doom, which MD/DOOM does not vendor; see
-# tools/whd_gen) by its commit. The same inputs give byte-identical packs.
-# DOOM1_WAD=path or HEXEN_WAD=path uses a WAD you have, if it is that one.
+# DOOM1.WAD, the HEXEN.WAD of Hexen's demo or the shareware HERETIC1.WAD, by
+# its checksum, and whd_gen's source (rp2040-doom, which MD/DOOM does not
+# vendor; see tools/whd_gen) by its commit. The same inputs give
+# byte-identical packs. DOOM1_WAD=path, HEXEN_WAD=path or HERETIC1_WAD=path
+# uses a WAD you have, if it is that one.
 # `make packs` runs this; so does the release.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$ROOT/build/data
-HEXEN=${HEXEN:-0}
-if [ "$HEXEN" = 1 ]; then
+if [ "${HEXEN:-0}" = 1 ]; then
     GAME=hexen
     WAD_NAME=HEXEN.WAD
     WAD=${HEXEN_WAD:-$WORK/$WAD_NAME}
@@ -35,6 +36,17 @@ if [ "$HEXEN" = 1 ]; then
         https://youfailit.net/pub/idgames/idstuff/hexen/hexndemo.zip
         https://ftp.fu-berlin.de/pc/games/idgames/idstuff/hexen/hexndemo.zip"
     WAD_SHA256=c26d6e5ca01039d40f9e53fbc15a242616c633f4bbc0fca0b3f73b871101311d
+elif [ "${HERETIC:-0}" = 1 ]; then
+    GAME=heretic
+    WAD_NAME=HERETIC1.WAD
+    WAD=${HERETIC1_WAD:-$WORK/$WAD_NAME}
+    # The shareware one, v1.2 (5,120,920 bytes), from id's own zip in the
+    # idgames archive: any mirror will do.
+    WAD_URLS="https://www.gamers.org/pub/idgames/idstuff/heretic/htic_v12.zip
+        https://mirrors.lug.mtu.edu/idgames/idstuff/heretic/htic_v12.zip
+        https://youfailit.net/pub/idgames/idstuff/heretic/htic_v12.zip
+        https://ftp.fu-berlin.de/pc/games/idgames/idstuff/heretic/htic_v12.zip"
+    WAD_SHA256=3ab2f21828877e49e5eb3220785aaf8798050b7c4132003b5db7b8f3678bede4
 else
     GAME=doom
     WAD_NAME=DOOM1.WAD
@@ -59,6 +71,15 @@ have_wad() {
     [ -f "$WAD" ] && [ "$(sha256 "$WAD")" = "$WAD_SHA256" ]
 }
 
+# The zip has the WAD itself, or id's installer: a self-extracting LHA
+# archive cut into floppy-sized pieces. bsdtar (Linux: libarchive-tools)
+# reads that.
+unpack_installer() {
+    [ -f "$WORK/wad/$WAD_NAME" ] && return
+    cat "$WORK"/wad/*.[1-9] > "$WORK/wad/installer" &&
+        bsdtar -xf "$WORK/wad/installer" -C "$WORK/wad" "$WAD_NAME"
+}
+
 if [ "$WAD" = "$WORK/$WAD_NAME" ] && ! have_wad; then
     echo "Fetching $WAD_NAME"
     for url in $WAD_URLS; do
@@ -66,6 +87,7 @@ if [ "$WAD" = "$WORK/$WAD_NAME" ] && ! have_wad; then
         *.zip)
             curl -fsSL --connect-timeout 20 --max-time 120 -o "$WORK/wad.zip" "$url" &&
                 python3 -m zipfile -e "$WORK/wad.zip" "$WORK/wad" &&
+                unpack_installer &&
                 mv "$WORK/wad/$WAD_NAME" "$WAD" || true
             rm -rf "$WORK/wad.zip" "$WORK/wad"
             ;;
@@ -90,12 +112,12 @@ if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)" != "$RP2040_DOOM_COMM
 fi
 
 # The packs' budget is the window the firmware programs one into, which for
-# MD/Hexen is smaller by what its code takes.
+# MD/Hexen and MD/Heretic is smaller by what their code takes.
 LD=$ROOT/rp/src/memmap_rp.ld
 KB=$(sed -nE 's/^ *PACK_FLASH\(rw\) *: *ORIGIN *=[^,]*, *LENGTH *= *([0-9]+)k.*/\1/p' "$LD")
-HEXEN_KB=$(sed -nE 's/^__hexen_code *= *DEFINED\(__hexen\) *\? *([0-9]+)k.*/\1/p' "$LD")
-if [ -z "$KB" ] || [ -z "$HEXEN_KB" ]; then
-    echo "ERROR: no PACK_FLASH length or __hexen_code in rp/src/memmap_rp.ld"
+RAVEN_KB=$(sed -nE 's/^__raven_code *= *DEFINED\(__raven\) *\? *([0-9]+)k.*/\1/p' "$LD")
+if [ -z "$KB" ] || [ -z "$RAVEN_KB" ]; then
+    echo "ERROR: no PACK_FLASH length or __raven_code in rp/src/memmap_rp.ld"
     exit 1
 fi
 
@@ -104,10 +126,10 @@ cmake -S "$ROOT/tools/whd_gen" -B "$WORK/whd_gen" -DRP2040_DOOM_SRC="$SRC/src" >
 cmake --build "$WORK/whd_gen" --parallel > /dev/null
 
 rm -rf "$WORK/$GAME"
-if [ "$HEXEN" = 1 ]; then
-    python3 "$ROOT/tools/hexenpack.py" "$WAD" "$WORK/hexen" \
-        --hexen-src "$ROOT/rp/src/doom/hexen" --whd-gen "$WORK/whd_gen/whd_gen_hexen" \
-        --budget $(((KB - HEXEN_KB) * 1024))
+if [ "$GAME" != doom ]; then
+    python3 "$ROOT/tools/${GAME}pack.py" "$WAD" "$WORK/$GAME" \
+        "--$GAME-src" "$ROOT/rp/src/doom/$GAME" --whd-gen "$WORK/whd_gen/whd_gen_hexen" \
+        --budget $(((KB - RAVEN_KB) * 1024))
 else
     python3 "$ROOT/tools/levelpack.py" "$WAD" "$WORK/doom" \
         --doom-src "$ROOT/rp/src/doom/doom" --whd-gen "$WORK/whd_gen/whd_gen" \

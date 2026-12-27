@@ -118,13 +118,22 @@ add_subdirectory(settings)
 # Tell CMake where to find other source code
 add_subdirectory(${FATFS_SDK_PATH}/src build)
   
-# Which game: MD/DOOM, or with HEXEN=1 in the environment MD/Hexen.
+# Which game: MD/DOOM, or with HEXEN=1 or HERETIC=1 in the environment
+# MD/Hexen or MD/Heretic. RAVEN is what those two have in common.
+set(HEXEN 0)
+set(HERETIC 0)
+set(RAVEN 0)
+set(GAME doom)
 if("$ENV{HEXEN}" STREQUAL "1")
     set(HEXEN 1)
-else()
-    set(HEXEN 0)
+    set(RAVEN 1)
+    set(GAME hexen)
+elseif("$ENV{HERETIC}" STREQUAL "1")
+    set(HERETIC 1)
+    set(RAVEN 1)
+    set(GAME heretic)
 endif()
-message("HEXEN: ${HEXEN}")
+message("GAME: ${GAME}")
 
 # The vendored rp2040-doom engine (rp/src/doom, see AGENTS.md) plus the
 # MD platform layer under doom/md. Music, networking, USB, scanvideo and
@@ -133,8 +142,12 @@ file(GLOB DOOM_ENGINE_SOURCES
         ${CMAKE_CURRENT_LIST_DIR}/doom/*.c
         ${CMAKE_CURRENT_LIST_DIR}/doom/*.cpp
         ${CMAKE_CURRENT_LIST_DIR}/doom/md/*.c)
-if(HEXEN)
-    file(GLOB GAME_SOURCES ${CMAKE_CURRENT_LIST_DIR}/doom/hexen/*.cpp)
+if(RAVEN)
+    file(GLOB GAME_SOURCES
+            ${CMAKE_CURRENT_LIST_DIR}/doom/${GAME}/*.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/doom/raven/*.cpp)
+    # Linked in the order they had as one folder, to keep the code where it was
+    list(SORT GAME_SOURCES COMPARE FILE_BASENAME)
     list(FILTER DOOM_ENGINE_SOURCES EXCLUDE REGEX "/(d_loop|d_iwad|net_client|w_main)\\.c$")
 else()
     file(GLOB GAME_SOURCES ${CMAKE_CURRENT_LIST_DIR}/doom/doom/*.c)
@@ -259,21 +272,27 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
         EMU8950_LINEAR_END_OF_NOTE_OPTIMIZATION=1 EMU8950_NO_PERCUSSION_MODE=1
         EMU8950_LINEAR=1
         # MD/DOOM
-        MDDOOM=1 HEXEN=${HEXEN} MDDOOM_TEST_CARD=0 MDDOOM_LEVEL_SELECT=0
+        MDDOOM=1 HEXEN=${HEXEN} HERETIC=${HERETIC} RAVEN=${RAVEN}
+        MDDOOM_TEST_CARD=0 MDDOOM_LEVEL_SELECT=0
         PICO_STACK_SIZE=0x1000 PICO_CORE1_STACK_SIZE=0x800)
 
 target_include_directories(${PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}/doom/md
         ${CMAKE_CURRENT_LIST_DIR}/doom/opl
         ${CMAKE_CURRENT_LIST_DIR}/doom)
+if(RAVEN)
+    target_include_directories(${PROJECT_NAME} PRIVATE
+            ${CMAKE_CURRENT_LIST_DIR}/doom/raven
+            ${CMAKE_CURRENT_LIST_DIR}/doom/${GAME})
+endif()
 
 # malloc/calloc/realloc/free -> the zone heap (doom/md/i_system.c)
 target_link_options(${PROJECT_NAME} PRIVATE
         "-Wl,--wrap=malloc" "-Wl,--wrap=calloc" "-Wl,--wrap=realloc" "-Wl,--wrap=free")
 
-if(HEXEN)
-    # It needs more of the flash for code than MD/DOOM (see memmap_rp.ld)
-    target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--defsym=__hexen=1")
+if(RAVEN)
+    # They need more of the flash for code than MD/DOOM (see memmap_rp.ld)
+    target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--defsym=__raven=1")
 endif()
 
 # Link custom memmap with reserved memory for ROMs

@@ -736,13 +736,17 @@ enum {
     NAMED_FLAT_LIST,
     NUM_SPECIAL_FLATS
 };
-#if HEXEN
-/* MD/Hexen: the pictures tools/hexenpack.py puts in every pack */
+#if RAVEN
+/* MD/Hexen, MD/Heretic: the pictures tools/ravenpack.py puts in every pack */
 enum {
 #define HX_VPATCH(name, kind) VPATCH_##name,
 #define HX_VPATCHES(name, first, last, digits, kind) \
     VPATCH_##name, VPATCH_##name##_LAST = VPATCH_##name + (last) - (first),
+#if HERETIC
+#include "heretic/hx_vpatch.h"
+#else
 #include "hexen/hx_vpatch.h"
+#endif
 #undef HX_VPATCH
 #undef HX_VPATCHES
     NUM_VPATCHES,
@@ -791,7 +795,7 @@ extern const whdheader_t *whdheader;
 #define WHD_COL_SEG_MEMCPY_SOURCE       0x20 // segment is targeted by a memcpy (which means at runtime we cannot skip rendering it just because it is out side the visible y range)
 #define WHD_COL_SEG_MEMCPY_IS_BACKWARDS 0x10 // direction for memcpy is explicit to get the right effect for overlapping (sometimes we want to interfere, sometimes not)
 
-#if HEXEN
+#if RAVEN
 #define WHD_PATCH_MAX_WIDTH 320 // MD/Hexen: the mage's third weapon
 #else
 #define WHD_PATCH_MAX_WIDTH 257

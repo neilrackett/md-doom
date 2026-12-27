@@ -34,8 +34,8 @@
 
 #include "config.h"
 #include "d_event.h"
-#if HEXEN
-#include "hexen/hx_c.h"
+#if RAVEN
+#include "raven/hx_c.h"
 #else
 #include "doom/doomstat.h"
 #include "doom/r_data.h"
@@ -200,6 +200,9 @@ void I_MD_PresentFrame(void) {
     vpatch_clip_top = 0;
     vpatch_clip_bottom = SCREENHEIGHT;
     V_DrawPatchList(vpatchlists->overlays[display_overlay_index]);
+#if HERETIC
+    if (HX_BarShown()) HX_ShadeChain();
+#endif
     I_VideoBuffer = saved;
   }
 
@@ -214,7 +217,7 @@ void I_MD_PresentFrame(void) {
     next_pal = -1;
   }
 
-#if HEXEN
+#if RAVEN
   doom_video_set_status_bar(HX_BarShown());
 #else
   doom_video_set_status_bar(gamestate == GS_LEVEL && viewheight < SCREENHEIGHT);
@@ -250,7 +253,7 @@ void I_MD_PresentFrame(void) {
 
   /* The next stretch of the song from the SD card (i_mdmusic.c). */
   I_MD_MusicPump();
-#if HEXEN
+#if RAVEN
   extern void I_MD_SoundPump(void);
   I_MD_SoundPump(); /* and of the sounds */
 #endif

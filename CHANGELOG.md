@@ -1,10 +1,32 @@
 # Changelog
 
+## v1.1.16 (2026-12-27)
+
+- Resetting your ST or switching it off while a level was loading could
+  leave half of it in the SidecarT's flash, which MD/DOOM then took for
+  the whole thing and crashed on. It is now loaded again.
+
+## MD/Hexen v1.0.1 (2026-12-27)
+
+- Wall switches now move, and click, when you use them. That is in the
+  level packs, so download those again. A game you saved with the old
+  ones starts its level afresh, with what you were carrying.
+- Walls are no longer shaded by the direction they face, as Doom and
+  Heretic do and the original Hexen does not.
+- A level that was only half loaded when you reset your ST or switched
+  it off is loaded again, as in MD/DOOM v1.1.16.
+
+## MD/Heretic v1.0.0 (2026-12-27)
+
+- The shareware episode of Heretic, as an app of its own, released beside
+  MD/DOOM and MD/Hexen with its level packs. It has all nine levels,
+  saved games on the SD card, music and sound effects. See the README.
+
 ## MD/Hexen v1.0.0 (2026-12-27)
 
 - The four-level demo of Hexen, as an app of its own, released beside
   MD/DOOM with its level packs. It has all three classes, saved games on
-  the SD card, music and sound effects. See HEXEN.md.
+  the SD card, music and sound effects. See the README.
 
 ## v1.1.15 (2026-12-27)
 
@@ -27,7 +49,7 @@
   stick walks and strafes and the right one turns, both in proportion to
   how far you push them, the right trigger fires, South (A) opens doors
   and the shoulders change weapon. In the menus South selects and East
-  goes back, and they answer yes and no. See "Gamepads" in the README.
+  goes back, and they answer yes and no. See "Controls" in the README.
 - The gamepad rumbles when you fire, land a punch or get hurt.
 - The joystick's fire button and the right mouse button select in the
   menus, and answer yes.
@@ -46,8 +68,7 @@
 - Screens melt into each other in 256 colours on a TT or a Falcon too,
   as Doom's do. The cartridge has no room for the old picture there, so
   the TT or Falcon moves the pixels itself, step by step, as the
-  cartridge tells it to. Played on a real TT; the Falcon has only been
-  tried in Hatari.
+  cartridge tells it to.
 
 ## v1.1.0 (2026-11-13)
 
@@ -59,9 +80,8 @@
   256-colour mode at 320×240 on VGA or 320×200 on RGB or a TV. A
   256-colour screen is twice the size of a 16-colour one, so each frame
   crosses in two halves and the frame rate is lower than in 16 colours.
-  There is no melt between screens in 256 colours yet. Played on a real
-  TT, at about 12 to 15 frames a second; the Falcon has only been tried
-  in Hatari.
+  There is no melt between screens in 256 colours yet. A TT manages
+  about 12 to 15 frames a second.
 - A TT or a Falcon that starts in one of its own screen modes is now
   switched to low resolution first (v1.0.1); before, a TT in TT medium
   showed the picture in the top fifth of the screen.
@@ -113,9 +133,8 @@
 - Starting MD/DOOM from the desktop no longer bombs. It now runs on a
   stack of its own, and checks that the memory it needs is free: if a
   resident program or a RAM disk has it, MD/DOOM says so and goes back
-  to the desktop when you press a key. Tried in Hatari on TOS 1.02 to
-  2.06 with 512 KB to 4 MB, not yet on real hardware; gamepad support
-  stays off until it has been.
+  to the desktop when you press a key. Gamepad support stays off for
+  now.
 - The release now builds the level packs and the music itself and
   publishes them beside the firmware as `mddoom-level-packs.zip`, and
   `make packs` builds the same zip on your own computer.
@@ -137,7 +156,7 @@
   works, and pausing silences it. A plain ST has no DMA sound, so its
   YM2149 plays the sound effects; keypad ) gives it to the music
   instead, and back, and the choice is remembered like the dither and
-  palette. Tried in Hatari, not yet on real hardware.
+  palette.
 
 ## v0.8.0 (2026-10-03)
 

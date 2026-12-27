@@ -13,11 +13,11 @@
 #include "pico/divider.h"
 #include "image_decoder.h"
 #include <set>
-#if HEXEN
-/* MD/Hexen: the game is C++ */
-#include "hexen/h2def.h"
-#include "hexen/r_local.h"
-#include "hexen/hx_main.h"
+#if RAVEN
+/* MD/Hexen, MD/Heretic: the game is C++ */
+#include "raven/game.h"
+#include "raven/r_local.h"
+#include "raven/hx_main.h"
 #include "v_video.h"
 #include "i_video.h"
 #include "z_zone.h"
@@ -68,7 +68,7 @@ int16_t core1_fr_list;
 #if USE_CORE1_FOR_REGULAR
 semaphore_t core1_do_regular;
 #endif
-#if !HEXEN
+#if !RAVEN
 pre_wipe_state_t pre_wipe_state;
 static int16_t sub_gamestate;
 #endif
@@ -101,7 +101,7 @@ extern "C" {
 #include "i_system.h"
 #include "w_wad.h"
 #include "z_zone.h"
-#if !HEXEN
+#if !RAVEN
 #include "doom/r_local.h"
 #include "doom/r_plane.h"
 #endif
@@ -122,7 +122,7 @@ void draw_cast_sprite(int sprite_lump);
 #pragma GCC optimize("O3")
 #endif
 
-#if !HEXEN
+#if !RAVEN
 wipestate_t wipestate;
 static uint8_t post_wipecount;
 #endif
@@ -1041,7 +1041,7 @@ void pd_add_masked_columns(uint8_t *ys, int seg_count) {
     assert(render_cols[rc_index].yl >= 0 && render_cols[rc_index].yl < MAIN_VIEWHEIGHT && render_cols[rc_index].yh >= 0 && render_cols[rc_index].yh < MAIN_VIEWHEIGHT);
 
     assert(ys[1] >= ys[0]);
-#if HEXEN
+#if RAVEN
     // some weapons are over 256 wide: the ninth bit of their columns is
     // here, where it still sorts in front of anything in the level
     render_cols[rc_index].scale = pd_flag & 2 ? dc_source.col >> 8 : iscale;
@@ -1101,7 +1101,7 @@ void pd_add_masked_columns(uint8_t *ys, int seg_count) {
         render_cols[rc_index].texturemid = DOWN_SHIFT(texturemid);
     }
     render_cols[rc_index].next = -1;
-#if HEXEN
+#if RAVEN
     if (pd_flag & PD_FLAG_STIPPLE) {
 #else
     if (dc_colormap_index < 0) {
@@ -1272,18 +1272,22 @@ static void clip_columns(int yl, int yh) {
     }
 }
 
-#if HEXEN
+#if RAVEN
 #define translate_picnum(picnum) flat_translation(picnum)
 
 /* MD/Hexen: how far a flat that scrolls has gone. The specials are in
- * threes, for its three speeds. */
+ * threes, for its three speeds. MD/Heretic: all of them go east, at five. */
 static void scroll_flat(int special, fixed_t &xfrac, fixed_t &yfrac) {
     if (!special) return;
+#if HERETIC
+    xfrac -= ((leveltime >> 1 & 63) << (special == 4 ? 3 : special - 20) & 63) * FRACUNIT;
+#else
     static const int8_t ways[8][2] = {{0, 1}, {-1, 0}, {0, -1}, {1, 0}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
     const auto &way = ways[(special - 201) / 3];
     const int offset = ((leveltime >> 1 & 63) << ((special - 201) % 3) & 63) * FRACUNIT;
     xfrac += way[0] * offset;
     yfrac += way[1] * offset;
+#endif
 }
 #else
 static int translate_picnum(int picnum) {
@@ -1446,7 +1450,7 @@ static void flush_visplanes(int8_t *flatnum_next, int numvisplanes) {
                             xfrac = viewx + FastFixedMul(viewcosangle, distance);
                             yfrac = -viewy - FastFixedMul(viewsinangle, distance);
 #endif
-#if HEXEN
+#if RAVEN
                             scroll_flat(pl->special, xfrac, yfrac);
 #endif
                             int8_t colormap_index;
@@ -1569,7 +1573,7 @@ static void draw_visplanes(int16_t fr_list) {
         uint bit = 0;
         uint8_t *p0 = &render_frame_buffer[y * SCREENWIDTH];
         uint8_t *p = p0;
-#if HEXEN
+#if RAVEN
         /* MD/Hexen: only the strip being drawn has any, and it is whole bytes */
         vp_end = vp + viewx2 / 8;
         vp += viewx1 / 8;
@@ -1693,7 +1697,7 @@ static inline void col_render(uint8_t *dest, uint count, const uint8_t *source, 
 #endif
 }
 
-#if HEXEN
+#if RAVEN
 /* MD/Hexen: a sky is 200 rows, more than fit in the wrap at 128 above, and
  * a view looking up goes past its top. */
 static inline void sky_col_render(uint8_t *dest, uint count, const uint8_t *source, int row, int last) {
@@ -1922,7 +1926,7 @@ const uint8_t *get_patch_decoder_table(uint patch_num, const uint16_t *decoder, 
 static void draw_patch_columns(int patch_num, int patch_head, int16_t *col_heads, uint8_t *col_height, int translated) {
     // fix up the sky scale (we had to preserve the original scale for column clipping/sorting)
     //  note: we do this as a rare edge case here, rather than checking in loops
-#if HEXEN
+#if RAVEN
     const bool is_sky = R_IsSkyPatch(patch_num);
 #else
     const bool is_sky = patch_num == skytexture_patch;
@@ -1947,7 +1951,7 @@ static void draw_patch_columns(int patch_num, int patch_head, int16_t *col_heads
     do {
         auto &c = render_cols[i & 0x7fffu];
         uint col = FROM_COL_HI_LO(c.col_hi, c.col_lo);
-#if HEXEN
+#if RAVEN
         if (c.scale == 1) {
             col += 256;
             c.scale = 0;
@@ -2037,7 +2041,7 @@ static void draw_patch_columns(int patch_num, int patch_head, int16_t *col_heads
                 pixels[h] = pixels[h-1];
             }
 
-#if HEXEN
+#if RAVEN
             if (is_sky || translated) {
                 do {
                     const auto &c = render_cols[i & 0x7fffu];
@@ -2487,7 +2491,7 @@ static void __noinline draw_regular_columns(int core) {
             if (id < 0) {
                 DEBUG_PINS_SET(render_thing, 1<<core);
                 int translated = 0;
-#if !HEXEN
+#if !RAVEN
                 if (fd_num == translated_fds[0]) {
                     translated = 1;
                 } else if (fd_num == translated_fds[1]) {
@@ -2503,7 +2507,7 @@ static void __noinline draw_regular_columns(int core) {
     }
 }
 
-#if HEXEN
+#if RAVEN
 /* MD/Hexen: what is see-through, over all the rest. By now real_id is 0
  * for every patch that has been drawn, so pd_end_frame keeps them. */
 static int16_t stipple_ids[MAX_FRAME_DRAWABLES];
@@ -2624,7 +2628,7 @@ static void draw_splash(int patch_num, int top, int bottom, uint8_t *dest, int s
     }
 }
 
-#if !HEXEN
+#if !RAVEN
 extern "C" int M_Random();
 
 void maybe_draw_single_screen(int patch_num) {
@@ -2797,7 +2801,7 @@ static void draw_view_columns() {
     sem_release(&core1_do_flats);
 #endif
     re_sort_columns_by_fd_num(column_heads);
-#if HEXEN
+#if RAVEN
     for (int i = 0; i < num_framedrawables; i++) stipple_ids[i] = framedrawables[i].real_id;
 #endif
 #if USE_CORE1_FOR_REGULAR
@@ -2821,7 +2825,7 @@ static void draw_view_columns() {
     md_prof_end(MD_PROF_JOIN);
 }
 
-#if HEXEN
+#if RAVEN
 void HX_DrawPage(const char *lump) {
     draw_splash(W_GetNumForName(lump), 0, SCREENHEIGHT, frame_buffer[0]);
 }

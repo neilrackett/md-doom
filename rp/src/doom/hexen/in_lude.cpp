@@ -21,7 +21,6 @@
 // title pages' pack.
 
 #include "h2def.h"
-#include <ctype.h>
 #include "am_map.h"
 #include "hx_main.h"
 #include "p_local.h"
@@ -48,37 +47,6 @@ hx_text_t HX_FindText(const char *format, int number)
     return text;
 }
 
-void HX_DrawText(const hx_text_t *text, int time, int left, int y)
-{
-    const int count = (time - 10) / TEXTSPEED;
-    int x = left;
-
-    for (int i = 0; i < count && i < text->length; i++)
-    {
-        const int c = toupper(text->text[i]);
-
-        if (c == '\n')
-        {
-            x = left;
-            y += 9;
-        }
-        else if (c == ' ')
-        {
-            x += 5;
-        }
-        else if (c > ' ' && c < 33 + 59)
-        {
-            const int patch = VPATCH_FONTA + c - 33;
-            const int width = vpatch_width(resolve_vpatch_handle(patch));
-
-            if (x + width > SCREENWIDTH)
-                break;
-            V_DrawPatch(x, y, patch);
-            x += width;
-        }
-    }
-}
-
 void IN_Start(void)
 {
     const int cluster = P_GetMapCluster(gamemap);
@@ -98,34 +66,6 @@ void IN_Start(void)
     intertime = 0;
 }
 
-static boolean CheckForSkip(void)
-{
-    player_t *const player = &players[consoleplayer];
-    boolean skip = false;
-
-    if (player->cmd.buttons & BT_ATTACK)
-    {
-        if (!player->attackdown)
-            skip = true;
-        player->attackdown = true;
-    }
-    else
-    {
-        player->attackdown = false;
-    }
-    if (player->cmd.buttons & BT_USE)
-    {
-        if (!player->usedown)
-            skip = true;
-        player->usedown = true;
-    }
-    else
-    {
-        player->usedown = false;
-    }
-    return skip;
-}
-
 void IN_Ticker(void)
 {
     if (interstate)
@@ -135,7 +75,7 @@ void IN_Ticker(void)
         return;
     }
     intertime++;
-    if (CheckForSkip() || !HubText.length)
+    if (HX_CheckForSkip() || !HubText.length)
     {
         interstate = 1;
         cnt = 10;

@@ -22,28 +22,7 @@
 #define __H2DEF__
 #include "hx_types.h"
 #include "hx_map.h"
-
-// MD/Hexen: tables.h has functions for these, which the code indexes.
-struct hx_finesine_t
-{
-    fixed_t operator[](int i) const { return finesine(i); }
-    fixed_t operator()(int i) const { return finesine(i); }
-};
-struct hx_finecosine_t
-{
-    fixed_t operator[](int i) const { return finesine(i + FINEANGLES / 4); }
-    fixed_t operator()(int i) const { return finesine(i + FINEANGLES / 4); }
-};
-static constexpr hx_finesine_t hx_finesine = {};
-static constexpr hx_finecosine_t hx_finecosine = {};
-#undef finecosine
-#define finesine hx_finesine
-#define finecosine hx_finecosine
-
-// MD/Hexen: no d_loop.c; hx_main.cpp runs the tics.
-#define TICRATE 35
-extern int gametic;
-extern "C" void NetUpdate(void);
+#include "hx_tables.h"
 
 #define HEXEN_VERSION 110
 #define HEXEN_VERSION_TEXT "v1.1"
@@ -128,78 +107,7 @@ typedef int gameaction_t;
 */
 
 
-struct thinker_s;
-
-
-// think_t is a function pointer to a routine to handle an actor
-typedef void (*think_t)(struct thinker_s *);
-
-// MD/Hexen: kept as a number: which of hx_thinkers it is (p_tick.cpp).
-extern const think_t hx_thinkers[];
-#define THINK_REMOVED 0xff      // to be freed when next reached
-int hx_thinker_num(think_t function);
-
-struct think8_t
-{
-    uint8_t v;
-    operator think_t() const { return v == THINK_REMOVED ? NULL : hx_thinkers[v]; }
-    void operator=(think_t function) { v = (uint8_t) hx_thinker_num(function); }
-};
-
-// MD/Hexen: linked one way only. pool: see p_tick.cpp.
-typedef struct thinker_s
-{
-    sptr<struct thinker_s> next;
-    think8_t function;
-    uint8_t pool;
-} __attribute__((aligned(4))) thinker_t;
-
-struct player_s;
-
-typedef struct mobj_s mobj_t;
-typedef struct player_s player_t;
-struct sector_t;
-struct subsector_t;
-sector_t *hx_subsector_sector(const subsector_t *ss);
-
-typedef union
-{
-    intptr_t i;
-    sptr<mobj_t> m;
-    sptr<player_t> p;
-} specialval_t;
-
-// MD/Hexen: what follows is a mobj's fields, in as few bytes as they need.
-
-// mobj->state, by number. No state is not state 0 here, as it is there.
-struct state16_t
-{
-    uint16_t v;                 // one more than the state's number
-    operator const state_t *() const { return v ? &states[v - 1] : NULL; }
-    const state_t *operator->() const { return &states[v - 1]; }
-    void operator=(const state_t *s) { v = (uint16_t) (s ? s - states + 1 : 0); }
-};
-
-// mobj->frame: 5 bits and FF_FULLBRIGHT
-struct frame8_t
-{
-    uint8_t v;
-    operator int() const { return (v & 0x7f) | (v & 0x80) << 8; }
-    frame8_t &operator|=(int f) { *this = *this | f; return *this; }
-    void operator=(int f)
-    {
-        assert((f & 0x7fff) < 0x80);
-        v = (uint8_t) ((f & 0x7f) | ((f >> 8) & 0x80));
-    }
-};
-
-// mobj->subsector is only ever asked for its sector.
-struct subsectorptr_t
-{
-    sptr<sector_t> sector;
-    const subsectorptr_t *operator->() const { return this; }
-    void operator=(const subsector_t *ss) { sector = hx_subsector_sector(ss); }
-};
+#include "hx_mobj.h"
 
 struct mobj_s
 {
@@ -654,7 +562,6 @@ extern player_t players[MAXPLAYERS];
 // Used when recording Vanilla demos in netgames.
 extern boolean lowres_turn;
 
-extern int Sky1Texture;
 
 extern gamestate_t gamestate;
 extern skill_t gameskill;
@@ -694,11 +601,6 @@ extern boolean usearti;
 */
 
 
-//----------
-//BASE LEVEL
-//----------
-void H2_StartTitle(void);
-
 
 //---------
 //SYSTEM IO
@@ -715,7 +617,8 @@ byte *I_AllocLow(int length);
 
 
 void G_InitNew(skill_t skill, int episode, int map);
-void G_LoadMap(int map);
+void G_LoadMap(int map);         // the rest of it: the player stays as they are
+void G_DoLoadLevel(void);
 
 void G_DeferedInitNew(skill_t skill, int episode, int map);
 // can be called by the startup code or M_Responder
@@ -726,12 +629,15 @@ void G_DeferredNewGame(skill_t skill);
 void G_LoadGame(int slot);
 // can be called by the startup code or M_Responder
 // calls P_SetupLevel or W_EnterWorld
-void G_DoLoadGame(void);
+void G_DoLoadGame(int slot);
 
-void G_SaveGame(int slot, char *description);
+// MD/Hexen: what raven/g_tic.cpp calls
+void G_DoAction(gameaction_t action);
+void G_DoReborn(void);
+void G_ClearInput(void);
+
+void G_SaveGame(int slot, const char *description);
 // called by M_Responder
-
-void H2_DoAdvanceDemo(void);
 
 void G_TeleportNewMap(int map, int position);
 
@@ -780,7 +686,6 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill);
 
 int P_GetMapCluster(int map);
 int P_TranslateMap(int map);
-int P_GetMapNextMap(int map);
 int P_GetMapSky1Texture(int map);
 int P_GetMapSky2Texture(int map);
 char *P_GetMapName(int map);
@@ -903,6 +808,8 @@ void MN_DrTextAYellow(const char *text, int x, int y);
 int MN_TextAWidth(const char *text);
 void MN_DrTextB(const char *text, int x, int y);
 int MN_TextBWidth(const char *text);
+void MN_DrCenteredA(const char *text, int y);
+void MN_DrCenteredB(const char *text, int y);
 
 extern int messageson;
 extern boolean MenuActive;

@@ -35,13 +35,10 @@ while [ $# -gt 0 ]; do
 done
 
 # Each game has a version of its own, and an EmuMD build that names it.
-if [ "${HEXEN:-0}" = "1" ]; then
-    VERSION_FILE="$REPO_ROOT/version-hexen.txt"
-    INI="$REPO_ROOT/hexen.ini"
-else
-    VERSION_FILE="$REPO_ROOT/version-doom.txt"
-    INI="$REPO_ROOT/mdfw.ini"
-fi
+GAME=${GAME:-doom}
+VERSION_FILE="$REPO_ROOT/version-$GAME.txt"
+INI="$REPO_ROOT/$GAME.ini"
+[ "$GAME" != doom ] || INI="$REPO_ROOT/mdfw.ini"
 if [ ! -f "$VERSION_FILE" ]; then
     echo "Error: $VERSION_FILE not found." >&2
     exit 1

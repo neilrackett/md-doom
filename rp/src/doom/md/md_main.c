@@ -21,8 +21,8 @@
 #include <string.h>
 
 #include "config.h"
-#if HEXEN
-#include "hexen/hx_c.h"
+#if RAVEN
+#include "raven/hx_c.h"
 #else
 #include "doom/doomstat.h"
 #include "doom/m_menu.h"
@@ -39,7 +39,9 @@
 #include "aconfig.h"
 #include "audio.h"
 /* the 1-bit backdrop, defined here and only here */
-#if HEXEN
+#if HERETIC
+#include "bg_mono_heretic.h"
+#elif HEXEN
 #include "bg_mono_hexen.h"
 #else
 #include "bg_mono.h"
@@ -52,7 +54,7 @@
 #include "pack.h"
 #include "settings/settings.h"
 
-#if !HEXEN
+#if !RAVEN
 extern void D_DoomMain(void);
 #endif
 extern void I_Init(void);
@@ -63,9 +65,10 @@ extern void V_ResetSharedPalettes(void);
 static uint8_t s_boot_pal[768];
 
 /* The map the pack in flash was built for, e.g. "E1M1"; empty if unknown.
- * MD/Hexen has one for each class ("MAP01F") and "TITLE", its first. */
+ * MD/Hexen has one for each class ("MAP01F"), and it and MD/Heretic have
+ * "TITLE", their first. */
 static char s_pack_map[8];
-#define FIRST_PACK (HEXEN ? "TITLE" : "E1M1")
+#define FIRST_PACK (RAVEN ? "TITLE" : "E1M1")
 static const char *s_folder = GAME_FOLDER; /* the app config's FOLDER, from emul.c */
 
 /* whd_gen names the WHX after its source WAD, so a pack built by
@@ -81,7 +84,7 @@ static void read_pack_map(void) {
 }
 
 /* The firmware's own screens: the logo and credit from desc/bg-mono.png
- * (MD/Hexen: bg-mono-hexen.png)
+ * (bg-mono-hexen.png, bg-mono-heretic.png)
  * with a message in the clear band between them (rows 81..194). PLAYPAL
  * index 4 is white and 0 black in Doom's palette (and in the boot palette
  * below), and the LUT maps them to the nearest pens. */
@@ -163,8 +166,11 @@ static void program_pack(const char *map) {
   snprintf(path, sizeof(path), "%s/%s.whx", s_folder, map);
   s_loading_map = map;
   extern bool I_MD_MusicFileMissing(const char *map);
-  /* MD/Hexen: its first song, as a map's is only known from its pack */
-  s_music_missing = I_MD_MusicFileMissing(HEXEN ? "HEXEN" : map);
+#if RAVEN /* a map's own is only known from its pack */
+  s_music_missing = I_MD_MusicFileMissing(TITLE_SONG);
+#else
+  s_music_missing = I_MD_MusicFileMissing(map);
+#endif
   loading_screen(map, 0, 0);
 
   /* Silence for the duration, and not only for quiet's sake. The mixer
@@ -195,7 +201,7 @@ static bool load_pack(const char *map) {
   I_MD_SoundStopAll();
   /* The intermission's song too, and silenced before Core 1 is held
    * still for the programming; S_Start starts the level's after. */
-#if HEXEN
+#if RAVEN
   extern void I_StopSong(void);
   I_StopSong();
 #else
@@ -210,14 +216,10 @@ static bool load_pack(const char *map) {
   return true;
 }
 
-#if HEXEN
+#if RAVEN
 /* MD/Hexen: the game does its share of what comes after, once the level
  * that was in the old pack is out of the zone. */
-void I_HX_LoadLevelPack(int map, int pclass) {
-  char name[8];
-  snprintf(name, sizeof(name), "MAP%02d%c", map, "FCM"[pclass]);
-  load_pack(name);
-}
+void I_HX_LoadLevelPack(const char *name) { load_pack(name); }
 
 void I_HX_LoadTitlePack(void) { load_pack(FIRST_PACK); }
 
@@ -245,7 +247,7 @@ void doomgame_start(const char *folder) {
   if (folder && folder[0]) s_folder = folder;
   extern void I_MD_MusicSetFolder(const char *folder);
   I_MD_MusicSetFolder(s_folder); /* the songs live beside the packs */
-#if HEXEN
+#if RAVEN
   extern void I_MD_SoundOpen(const char *folder);
   I_MD_SoundOpen(s_folder);
 #endif
@@ -282,7 +284,7 @@ void doomgame_start(const char *folder) {
 
   DPRINTF("D_DoomMain\n");
   I_Init();
-#if HEXEN
+#if RAVEN
   HX_Main();
 #else
   D_DoomMain(); /* never returns */
@@ -312,10 +314,10 @@ void I_MD_FlushVideoSettings(void) {
 /* Save games: none yet (the upstream slots live at the top of flash,
  * which here belongs to the Booster). The menu sees no saved games and a
  * save quietly fails. The SD card is the place for them later. */
-#if !HEXEN
+#if !RAVEN
 #include "doom/p_saveg.h"
 #endif
-#if PICO_ON_DEVICE && !HEXEN
+#if PICO_ON_DEVICE && !RAVEN
 void P_SaveGameGetExistingFlashSlotAddresses(flash_slot_info_t *slots, int count) {
   for (int i = 0; i < count; i++) {
     slots[i].data = NULL;

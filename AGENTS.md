@@ -75,11 +75,13 @@ Top-level build is driven by `build.sh` in the repo root:
 ./build.sh pico_w release 123e4567-e89b-12d3-a456-426614174000
 ```
 
-`make` (release, no version bump, both games: MD/Hexen, then MD/DOOM), `make doom`
-and `make hexen` (one of them), `make debug` (bumps the version; MD/DOOM, or
-MD/Hexen with `HEXEN=1`) and `make uart` are the day-to-day entry points. The
-UUIDs come from `uuid-doom.txt` and `uuid-hexen.txt`, or from `APP_UUID_KEY` and
-`HEXEN_APP_UUID_KEY` in the environment, which come first.
+`make` (release, no version bump, all three games: MD/Hexen, MD/Heretic, then
+MD/DOOM), `make doom`, `make hexen` and `make heretic` (one of them), `make debug`
+(bumps the version; MD/DOOM, or MD/Hexen with `HEXEN=1`, or MD/Heretic with
+`HERETIC=1`) and `make uart` are the day-to-day entry points. The UUIDs come from
+`uuid-doom.txt`, `uuid-hexen.txt` and `uuid-heretic.txt`, or from `APP_UUID_KEY`,
+`HEXEN_APP_UUID_KEY` and `HERETIC_APP_UUID_KEY` in the environment, which come
+first.
 
 Required host environment:
 - ARM GNU Toolchain 14.2 or newer — export `PICO_TOOLCHAIN_PATH` to its `arm-none-eabi/bin` dir. (15.2.rel1 is what this repo was first built with.)
@@ -93,10 +95,10 @@ For on-hardware debugging:
 - Optional helpers: `ARM_GDB_PATH` (the `arm-none-eabi/bin` dir) and `PICO_OPENOCD_PATH` (OpenOCD's `tcl` dir).
 
 Build flow (orchestrated by `build.sh`):
-1. Runs `tools/bump_version.sh`, which increments the patch in `version-doom.txt` (MD/Hexen's is `version-hexen.txt`; each game has a version of its own) and syncs it to `rp/version.txt`, `target/version.txt` and `target/atarist/version.txt`. Set `SKIP_VERSION_BUMP=1` to release the version as-is (this is what `make`, `make doom` and `make hexen` do). Those three copies and `target_firmware.h` are committed as MD/DOOM's, which is why `make` builds it last; after `make hexen` alone they are MD/Hexen's.
+1. Runs `tools/bump_version.sh`, which increments the patch in `version-doom.txt` (`version-hexen.txt` and `version-heretic.txt` for the others; each game has a version of its own) and syncs it to `rp/version.txt`, `target/version.txt` and `target/atarist/version.txt`. Set `SKIP_VERSION_BUMP=1` to release the version as-is (this is what `make`, `make doom`, `make hexen` and `make heretic` do). Those three copies and `target_firmware.h` are committed as MD/DOOM's, which is why `make` builds it last; after `make hexen` or `make heretic` alone they are that game's.
 2. Builds the Atari ST target (`target/atarist/build.sh`) via `stcmd make`. Enforces a **16 KB hard limit** on `BOOT.BIN` (the cartridge code budget — `CART_CARTRIDGE_CODE_SIZE` in `rp/src/include/cart_shared.h`, mirrored as `CARTRIDGE_CODE_SIZE` in `target/atarist/src/main.s`); a build that exceeds it aborts with `ERROR: cartridge code is N bytes; limit is 16384`. A separate copy (`FIRMWARE.IMG`) is then padded to 64 KB to fill the entire shared region, and `firmware.py` converts it into `rp/src/include/target_firmware.h` (a C byte array embedded in the RP firmware). `FORCE_NO_DMA=1` in the environment forces the m68k to report "no DMA sound" so the YM path can be tested on an STE.
 3. Builds the RP firmware (`rp/build.sh`): pins submodule versions (pico-sdk 2.2.0, pico-extras sdk-2.2.0, fatfs-sdk at a specific commit), runs CMake, produces `rp/dist/rp-<board>.uf2`. The FatFs configuration lives at `rp/src/ff/ffconf.h` and shadows the submodule's default via `target_include_directories(... BEFORE PRIVATE)` in `rp/src/CMakeLists.txt`, so the `fatfs-sdk` submodule stays pristine.
-4. Computes MD5, renames to `dist/doom/<APP_UUID>-<VERSION>.uf2`, and substitutes UUID/MD5/version into `dist/doom/<APP_UUID>.json` from the `desc/app-doom.json` template (MD/Hexen's is `desc/app-hexen.json`, and its files go in `dist/hexen`). A build empties its own game's folder first, not the other's.
+4. Computes MD5, renames to `dist/doom/<APP_UUID>-<VERSION>.uf2`, and substitutes UUID/MD5/version into `dist/doom/<APP_UUID>.json` from the `desc/app-doom.json` template (the others' are `desc/app-hexen.json` and `desc/app-heretic.json`, and their files go in `dist/hexen` and `dist/heretic`). A build empties its own game's folder first, not the others'.
 
 ### Build gotchas
 - **CMake always builds with `-DCMAKE_BUILD_TYPE=MinSizeRel`** regardless of the `<build_type>` argument. `<build_type>` only controls the `DEBUG_MODE` macro and the dist filename.
@@ -118,10 +120,10 @@ Build flow (orchestrated by `build.sh`):
 | Test card's `F3` says `PACK FAILED` | No `/doom/E1M1.whx` on the card, or it is larger than the 780 KB window. Build packs with `tools/levelpack.py` (see `tools/whd_gen/README.md`). |
 
 ### CI / release
-- **Every push to `main` is a release** (`.github/workflows/release.yml`): `make`, which builds both games, with the `APP_UUID_KEY` and `HEXEN_APP_UUID_KEY` secrets, then `make packs` for each; a tag named from `version-doom.txt` (left alone if it already exists; MD/Hexen's versions are not tagged), the `latest` tag moved to the commit, and each game's UF2 + JSON and level packs (`mddoom-level-packs.zip`, `mdhexen-level-packs.zip`) replaced on the `latest` GitHub Release. Either secret missing, or either game failing to build, stops it before anything is published. It can also be run by hand, from `main` only.
+- **Every push to `main` is a release** (`.github/workflows/release.yml`): `make`, which builds all three games, with the `APP_UUID_KEY`, `HEXEN_APP_UUID_KEY` and `HERETIC_APP_UUID_KEY` secrets, then `make packs` for each; a tag named from `version-doom.txt` (left alone if it already exists; the others' versions are not tagged), the `latest` tag moved to the commit, and each game's UF2 + JSON and level packs (`mddoom-level-packs.zip`, `mdhexen-level-packs.zip`, `mdheretic-level-packs.zip`) replaced on the `latest` GitHub Release. Any secret missing, or any game failing to build, stops it before anything is published. It can also be run by hand, from `main` only.
 - **`make packs` (`tools/build_data.sh`) builds the SD card data**: the level packs and the music, zipped under `doom/` as `dist/doom/mddoom-level-packs.zip`. It fetches its inputs into `build/data`, pinned: the shareware `DOOM1.WAD` from `ataritt-doom`'s `latest` release, by its SHA-256, and rp2040-doom at a commit for `whd_gen` (a pointer, not a submodule: `rp/build.sh` initialises every submodule on every firmware build). The budget is `PACK_FLASH`'s length in `memmap_rp.ld`, and `levelpack.py` exits non-zero if a pack is over it or `whd_gen` fails. The packs are byte-identical between runs and between x86-64 and Arm Linux, but not between Linux and macOS (libstdc++ and libc++ break ties differently; the sizes agree to a few bytes, and in Hatari every map loads with the same zone left and the same picture); a release built by CI is therefore not byte-for-byte the one built by hand on a Mac before it. Run it after building the game, which empties its folder. `DOOM1_WAD=path` uses a WAD you have, if it is that one. With `HEXEN=1` it makes `dist/hexen/mdhexen-level-packs.zip`, under `hexen/`, from the Hexen demo's `HEXEN.WAD` (`HEXEN_WAD=path`), out of id's `hexndemo.zip` from the first idgames mirror that has it.
-- `.github/workflows/pr.yml` builds pull requests to `main`, both games' firmware and data, and publishes nothing.
-- Both skip a change that touches nothing but documentation (`**.md`) or the EmuMD build (`emu/**`, which includes the submodule, `mdfw.ini` and `hexen.ini`); the two `paths-ignore` lists must match. Run the release by hand to publish one of those anyway. The `Makefile` is not on the list, as the release builds with it, which is why `make emu` lives in `emu/emu.mk`.
+- `.github/workflows/pr.yml` builds pull requests to `main`, all three games' firmware and data, and publishes nothing.
+- Both skip a change that touches nothing but documentation (`**.md`) or the EmuMD build (`emu/**`, which includes the submodule, `mdfw.ini`, `hexen.ini` and `heretic.ini`); the two `paths-ignore` lists must match. Run the release by hand to publish one of those anyway. The `Makefile` is not on the list, as the release builds with it, which is why `make emu` lives in `emu/emu.mk`.
 - `make tag` tags HEAD with the contents of `version-doom.txt` and pushes the tag.
 
 ### Tests
@@ -246,7 +248,7 @@ The RP2040's 2 MB flash is sliced into named regions, and code is responsible fo
 | Region | Origin | Length | Purpose |
 | --- | --- | --- | --- |
 | `FLASH` | `0x10000000` | 372 K | App code (~342 K release / ~379 K debug at v0.2.2 -- debug has ~2 K left; trim its printf chatter before moving the pack boundary) |
-| `PACK_FLASH` | `0x1005D000` | 780 K | The current level's asset pack, programmed from SD (see below). MD/Hexen's build moves this boundary up by 64 K (`__hexen_code`): 436 K of code and 716 K at `0x1006D000`, repeated in `emu/shim/constants.h` |
+| `PACK_FLASH` | `0x1005D000` | 780 K | The current level's asset pack, programmed from SD (see below). MD/Hexen's and MD/Heretic's builds move this boundary up by 64 K (`__raven_code`): 436 K of code and 716 K at `0x1006D000`, repeated in `emu/shim/constants.h` |
 | `BOOSTER_APP_FLASH` | `0x10120000` | 768 K | Reserved for the Booster app (do not write from this app) |
 | `CONFIG_FLASH` | `0x101E0000` | 120 K | 30 sectors of per-app config |
 | `GLOBAL_LOOKUP_FLASH` | `0x101FE000` | 4 K | UUID → config-sector lookup |
@@ -987,9 +989,10 @@ revisited in order of visible payoff.
 Hexen instead of Doom, as an app of its own: UUID from `uuid-hexen.txt`,
 `desc/app-hexen.json`, folder `/hexen`, `hexen.ini` for EmuMD, its own
 version in `version-hexen.txt`. `HEXEN` is 0 or 1 in every C and assembly
-file; `HEXEN.md` is for players and lists what differs from the PC.
+file; the README lists what differs from the PC.
 
-- **The game** is `rp/src/doom/hexen/`, from Chocolate Doom's `src/hexen`, as
+- **The game** is `rp/src/doom/hexen/`, and `rp/src/doom/raven/` for what it
+  shares with MD/Heretic (below), from Chocolate Doom's `src/hexen`, as
   C++ (its map structures read packed fields through small classes in
   `hx_types.h`). It replaces `rp/src/doom/doom/`, `d_loop.c`, `d_iwad.c`,
   `net_client.c` and `w_main.c`; everything else is shared, with `MD/Hexen:`
@@ -1000,7 +1003,8 @@ file; `HEXEN.md` is for players and lists what differs from the PC.
   map *and class* (`MAP01F.WHX`, `C`, `M`) and `TITLE.WHX`, which the app
   boots into. The map in them is in a form of its own (`hx_map.h`), read in
   place, with MAPINFO, ANIMDEFS, SNDINFO and the names in ACS scripts already
-  resolved. `r_tables.cpp` and `p_setup.cpp` are the other end of it. When a
+  resolved. The wall switches come from the list in `hexen/p_switch.cpp`, which
+  is only there for the tool to read. `r_tables.cpp` and `p_setup.cpp` are the other end of it. When a
   pack is over the budget its colours are merged, by as little as makes it fit
   (`QUALITIES`). **Rebuild every pack after changing the tool**: a stale one
   can stop the renderer with an assertion.
@@ -1025,6 +1029,34 @@ file; `HEXEN.md` is for players and lists what differs from the PC.
   `cart_shared.h` tells `userfw.s` the line to change it on.
 - **Not done**: the double sky, the finale's fades and its chess piece by
   class, and the full game's own sounds (the wind).
+
+## MD/Heretic
+
+`HERETIC=1` builds Heretic, whose shareware episode is the third app, in the
+same way: `uuid-heretic.txt`, `desc/app-heretic.json`, folder `/heretic`,
+`heretic.ini`, `version-heretic.txt`. In C and assembly `HERETIC`
+is 0 or 1 as `HEXEN` is, and `RAVEN` is 1 for either.
+
+- **The game** is `rp/src/doom/heretic/`, from Chocolate Doom's `src/heretic`,
+  and `rp/src/doom/raven/`, which both Raven games are built from: tics, saves,
+  menus, automap, the renderer's front end, sound and what of the play code
+  Raven left the same. There, `#include "game.h"` picks the game's own header.
+  Heretic's `P_*` files are its own, on Hexen's packed structures.
+- **Packs** are made by `tools/hereticpack.py`: `E1M1.WHX` to `E1M9.WHX` and
+  `TITLE.WHX`, in MD/Hexen's format. `tools/ravenpack.py` has what the two pack
+  tools share. Heretic's animations, terrain, switches, ambient sounds and what
+  a monster drops come from its C source, which the tool reads, so a pack goes
+  with the source it was made from. All of them fit without merging colours.
+- **Saves** are one file for each slot, `HER<slot>.HXS`, as Heretic never goes
+  back to a map.
+- **The rules are checked against the original**: feed the WAD's `DEMO1` to
+  `DEMO3` to the port as ticcmds (it does not play demos itself), do the same
+  with a PC build of Chocolate Heretic (`-timedemo`), and compare a hash of
+  every mobj's position, momentum, angle, health and tics, of every sector's
+  heights and light, and `prndindex`. They are the same from the first tic to the
+  last; do it again after changing play code.
+- **Not done**: episodes 2 and 3 (their code is there, but their endings are
+  not) and demos.
 
 ## Editing guardrails
 
