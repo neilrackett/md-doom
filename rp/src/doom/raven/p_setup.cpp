@@ -139,7 +139,7 @@ static void change(const line_t *line, int what, int value) {
 
 int hx_line_flags(const line_t *line) {
   int flags = line->raw[4] & LF_FLAGS;
-  if (HEXEN && (line->raw[4] & LF_HASSPECIAL) && hx_level.numchanges) {
+  if (!HERETIC && (line->raw[4] & LF_HASSPECIAL) && hx_level.numchanges) {
     const linechange_t *c = find_change(line, CHG_BLOCKING);
     if (c) flags = (flags & ~ML_BLOCKING) | c->value;
   }
@@ -243,7 +243,10 @@ static void P_LoadMap(int label) {
 
 static void P_LoadThings(void) {
   memset(playerstarts, 0, sizeof(playerstarts));
-#if HERETIC
+#if STRIFE
+  memset(riftSpots, 0, sizeof(riftSpots));
+  for (int i = 0; i < hx_level.numthings; i++) P_SpawnMapThing(&hx_level.things[i]);
+#elif HERETIC
   P_InitAmbientSound();
   P_InitMonsters();
   P_OpenWeapons();
@@ -263,7 +266,9 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill) {
   (void)playermask;
   (void)skill;
 
+#if !STRIFE
   players[0].killcount = players[0].secretcount = players[0].itemcount = 0;
+#endif
   players[0].viewz = 1; /* will be set by player think */
 
   P_InitThinkers();
@@ -281,9 +286,11 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill) {
   R_InitSky(map);
   P_InitSwitchList();
   P_InitTerrainTypes();
+#if !STRIFE
   P_InitLava();
 
   bodyqueslot = 0;
+#endif
   P_LoadThings();
 #if HEXEN
   PO_Init(); /* Initialize the polyobjs */
@@ -291,10 +298,13 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill) {
 #endif
 
   P_SpawnSpecials();
-#if HERETIC
-  P_InitPicAnims();
-#else
+#if HEXEN
   P_InitLightning();
+#else
+  P_InitPicAnims();
+#endif
+#if STRIFE
+  P_DialogLoad();
 #endif
   /* Probably fog ... don't use fullbright sprites */
   LevelUseFullBright = !(hx_level.info->flags & HXP_FADETABLE);

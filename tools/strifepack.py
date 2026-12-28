@@ -3,31 +3,28 @@
 # Copyright (C) 2026 Neil Rackett
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-"""Build level packs from the demo of Strife (STRIFE0.WAD).
+"""Build the level packs for MD/Strife, from the game's demo (STRIFE0.WAD).
 
-A trial, to see whether they fit: no engine reads these yet. It does as
-tools/hereticpack.py does for MD/Heretic (see ravenpack.py for what they
-share), with the states, things and so on read from Chocolate Strife's own
-source.
+Like tools/hereticpack.py for MD/Heretic: see ravenpack.py for what the two
+share.
 
-    strifepack.py STRIFE0.WAD OUTDIR --strife-src chocolate-doom/src/strife \\
+    strifepack.py STRIFE0.WAD OUTDIR --strife-src rp/src/doom/strife \\
         --whd-gen build/data/whd_gen/whd_gen_hexen [--maps MAP33]
         [--budget BYTES] [--quality N] [--report]
 
 The demo is not the full game with fewer levels: its conversations are in an
-older form, which Chocolate Strife does not read, and number what they give
-and take by an older list of things. TEASER_THINGS turns those into the full
-game's.
+older form, and number what they give and take by an older list of things.
+TEASER_THINGS turns those into the full game's.
 
 The pictures behind some conversations are not in the packs: they are
-M_*.PIC, 320x200 raw, for the game to read from the SD card to the screen.
+M_*.PIC, raw, for the game to read from the SD card to the screen.
 """
 import math
 import os
 import re
 import struct
 
-from ravenpack import BLANK_FLAT, Data, Game, Level, Packer, fail, main
+from ravenpack import BLANK_FLAT, Data, Game, Level, Packer, fail, main, vpatch_list
 
 FULLGAME = 'MAP01'                      # the demo has 32 to 34
 
@@ -69,74 +66,28 @@ WEAPONS = (None, 'MT_CROSSBOW', 'MT_RIFLESTAND', 'MT_MISSILELAUNCHER', 'MT_GRENA
 
 HANDS = {'PNCH', 'XBOW', 'RIFG', 'RIFF', 'FLMT', 'FLMF'}
 
-BLANK_PATCH = struct.pack('<4hIB', 1, 1, 0, 0, 12, 255)
-
 ALWAYS = {'MT_STRIFEPUFF', 'MT_SPARKPUFF', 'MT_BLOOD_DEATH', 'MT_TFOG', 'MT_IFOG'}
-
-
-def uncomment(t):
-    return re.sub(r'/\*.*?\*/', '', t, flags=re.S)
 
 
 class StrifeGame(Game):
     SOURCES = ('p_enemy', 'p_pspr', 'p_mobj', 'p_user', 'p_inter', 'p_map', 'p_spec', 'p_telept', 'p_switch',
-               'p_doors', 'p_floor', 'p_plats', 'p_ceilng', 'p_lights', 'p_dialog', 'p_tick', 'g_game', 'st_stuff',
-               'm_menu', 'd_items')
+               'p_doors', 'p_floor', 'p_plats', 'p_ceilng', 'p_lights', 'p_dialog', 'g_game', 'st_stuff', 'd_items')
     SFX = 'sfx_'
     NOSOUND = 'sfx_None'
 
     def __init__(self, src):
-        self.src = src
-        self.sfxre = r'\bsfx_\w+'
-
-        def rd(f):
-            return open(os.path.join(src, f), encoding='latin1').read()
-        info, head = rd('info.c'), re.sub(r'//.*', '', rd('info.h'))
-
-        def enum(name, text=head):
-            body = re.search(r'typedef enum\s*\{([^}]*)\}\s*' + name, text)[1]
-            return [x.split('=')[0].strip() for x in body.split(',') if x.strip()][:-1]
-        self.states = {m[1]: (m[2], int(m[3]) & 0x7fff, m[5], m[6]) for m in re.finditer(
-            r'/\*(S_\w+)\*/\s*\{\s*SPR_(\w+),\s*(\d+),\s*(-?\d+),\s*\{\s*(\w+)\s*\},\s*(S_\w+)\s*\}', info)}
-        self.mobj = {}
-        for m in re.finditer(r'\{\s*/\*(MT_\w+)\*/(.*?)\n\s*\},', info, re.S):
-            self.mobj[m[1]] = dict(
-                num=int(re.search(r'(-?\d+),\s*//doomednum', m[2])[1]),
-                states=[s for s in re.findall(r'\bS_\w+', m[2]) if s != 'S_NULL'],
-                sfx=[s for s in re.findall(self.sfxre, m[2]) if s != self.NOSOUND])
-        self.types = enum('mobjtype_t')
-        for what, got, want in (('states', self.states, enum('statenum_t')), ('things', self.mobj, self.types)):
-            if set(got) != set(want):
-                fail(f'read {len(got)} {what} from info.c, not {len(want)}')
+        super().__init__(src)
+        self.types = list(self.mobj)
         self.by_num = {}
         for k in self.types:                    # the first of a number: P_SpawnMapThing
             if self.mobj[k]['num'] > 0:
                 self.by_num.setdefault(self.mobj[k]['num'], k)
-        self.sprites = re.findall(r'"(\w{4})"', info[info.index('sprnames['):info.index('state_t')])
-        sounds = re.sub(r'//.*', '', rd('sounds.h'))
-        self.sfx = enum('sfxenum_t', sounds)
-        self.sounds = re.sub(r'^\s*#.*', '', rd('sounds.c'), flags=re.M)
-        self.tags = re.findall(r'^\s*SOUND(?:_LINK)?\("(\w+)"', self.sounds, re.M)
-        self.mapnames = dict(re.findall(r'#define HUSTR_(\d+)\s+"([^"]*)"', rd('d_englsh.h')))
-        here = os.path.dirname(os.path.abspath(__file__))
-        self.map_form(open(os.path.join(here, '../rp/src/doom/raven/hx_map.h')).read())
-        self.functions({f: uncomment(rd(f + '.c')) for f in self.SOURCES})
         # What a monster drops if its conversation does not say.
-        self.drops, who = {}, []
-        for m in re.finditer(r'case (MT_\w+)|\bitem = (MT_\w+)|(break)', self.killed()):
-            if m[1]:
-                who.append(m[1])
-            elif m[2]:
-                for w in who:
-                    self.drops.setdefault(w, []).append(m[2])
-            else:
-                who = []
-        if len(self.drops) < 10:
-            fail(f'found what {len(self.drops)} monsters drop, which is too few')
+        self.drops = self.drops_in(self.killed(), r'\bitem = ')
 
     def killed(self):
         t = self.text['p_inter']
-        t = t[t.index('P_DialogFind(target->type'):]
+        t = t[t.index('P_DialogDrops(target->type'):]
         return t[t.index('switch'):t.index('MT_TOKEN_SHOPCLOSE')]
 
 
@@ -191,18 +142,6 @@ class StrifeData(Data):
                 body += t[o + 18 + 6 * k:o + 24 + 6 * k] + bytes(4)
         return struct.pack('<%dI' % (n + 1), n, *offs) + body
 
-    def _animdefs(self, game):
-        out = []
-        for tex, end, start, speed in re.findall(r'\{\s*(true|false),\s*"(\w+)",\s*"(\w+)",\s*(\d+)\s*\}',
-                                                 game.text['p_spec']):
-            order = self.texorder if tex == 'true' else self.flatorder
-            if start in order and end in order:
-                out.append(('texture' if tex == 'true' else 'flat',
-                            [(n, int(speed), 0) for n in order[order.index(start):order.index(end) + 1]]))
-        if not out:
-            fail('found no animations in p_spec')
-        return out
-
     def _mapinfo(self):
         maps = {}
         for name in self.wad.index:
@@ -220,10 +159,8 @@ class StrifeData(Data):
             game.tags.append(v.lower())
             game.sfx.append('sfx_' + v)
             snd[v.lower()] = v
-        songs = re.findall(r'MUSIC\("(\w+)"\)', game.sounds)
-        # S_Start: the demo's three levels have the first of them.
-        return snd, {'MAP%02d' % m: 'D_MAP%d' % (m - 31) if m > 31 else 'D_' + songs[m].upper()
-                     for m in range(1, 35) if m > 31 or m < len(songs)}
+        # S_Start: the demo's three levels have the first of the songs.
+        return snd, {'MAP%d' % (31 + i): 'MAP%d' % i for i in (1, 2, 3)}
 
     def _switches(self, game):
         return re.findall(r'\{\s*"(\w+)",\s*"(\w+)",\s*\d,\s*(sfx_\w+)\s*\}', game.text['p_switch'])
@@ -232,13 +169,17 @@ class StrifeData(Data):
 class StrifeLevel(Level):
     SKY = 'F_SKY001'
     OPTIONS = 255
+    VANISH = (148,)                     # force fields
+    CHANGES = 3                         # its texture on both sides, and that it blocks
 
     def read(self):
         self.lines = [(v1, v2, fl, sp, tag & 255, tag >> 8 & 255, 0, 0, 0, s0, s1)
                       for v1, v2, fl, sp, tag, s0, s1 in self.recs('LINEDEFS', '<7H')]
         self.things, unknown = [], set()
         for x, y, angle, typ, opt in self.recs('THINGS', '<5h'):
-            if typ <= 0 or 2 <= typ <= 8 or typ == 11 or opt & 16:
+            # The player's own start counts whatever its flags say: MAP34's is
+            # marked for multiplayer only
+            if typ <= 0 or 2 <= typ <= 8 or typ == 11 or (opt & 16 and typ != 1):
                 continue                # other players' starts, and what is only there for them
             if typ not in self.g.by_num and typ != 1 and not 118 <= typ <= 127:     # where a way in leads
                 unknown.add(typ)
@@ -249,7 +190,9 @@ class StrifeLevel(Level):
         if unknown:
             print(f'  {self.name}: things of unknown type left out: {sorted(unknown)}')
         n = 'SCRIPT' + self.name[3:]
-        self.speech = self.d.speech.get(n, []) + self.d.speech.get('SCRIPT00', [])
+        self.speech = self.d.speech.get(n, [])
+        self.ownspeech = len(self.speech)
+        self.speech = self.speech + self.d.speech.get('SCRIPT00', [])
 
     def seen(self):
         """How many times over the level has each texture and flat, by the
@@ -289,17 +232,11 @@ class StrifeLevel(Level):
         return (tag & 0xffff).to_bytes(2, 'little')
 
 
-# The pictures drawn over the view, by what draws them. INVPBAK2 is not among
-# them as it is all but one colour, nor are the headings of menus of options.
-VPATCHES = (['INVBACK', 'INVTOP', 'INVPOP', 'INVPOP2', 'INVPBAK', 'INVCURS', 'STBACK01']
-            + ['INVFON%s%s' % (c, d) for c in 'GY' for d in '0123456789%']
-            + ['%s%03d' % (f, c) for f in ('STCFN', 'STBFN') for c in range(33, 96)]
-            + ['M_CURS%d' % i for i in range(1, 9)]
-            + ['M_THERML', 'M_THERMM', 'M_THERMR', 'M_THERMO', 'M_LSLEFT', 'M_LSCNTR', 'M_LSRGHT', 'M_PAUSE']
-            + ['M_NGAME', 'M_LOADG', 'M_SAVEG', 'M_OPTION', 'M_QUITG'])
 # Only in the title pack: the menu that starts a game.
-TITLE_VPATCHES = ['M_STRIFE', 'M_MAIN', 'M_SKILL', 'M_JKILL', 'M_ROUGH', 'M_HURT', 'M_ULTRA', 'M_NMARE']
-
+TITLE_VPATCHES = ('M_STRIFE', 'M_RDTHIS', 'M_SKILL', 'M_JKILL', 'M_ROUGH', 'M_HURT', 'M_ULTRA', 'M_NMARE')
+# Frames that lie on the floor and are drawn over the view too, by another
+# name, as whd_gen keeps one lump of each.
+FRAMES = ('CBOWA0', 'RIFLA0', 'FLAMA0')
 
 USUAL, LEAST, MOST = 8, 0.33, 3
 
@@ -311,10 +248,10 @@ class StrifePacker(Packer):
              (('INVBACK', 160, 32), ('INVTOP', 160, 8), ('INVPOP', 158, 104), ('INVPOP2', 158, 104),
               ('INVPBAK', 143, 100))
              for s, x in (('L', 0), ('R', w))}
-    SPLASHES = ('TITLEPIC', 'RGELOGO', 'VELLOGO', 'CREDIT', 'HELP0', 'HELP1', 'HELP2', 'HELP3', 'PANEL1', 'PANEL2',
+    SPLASHES = ('TITLEPIC', 'RGELOGO', 'VELLOGO', 'CREDIT', 'HELP1', 'HELP2', 'HELP3', 'PANEL1', 'PANEL2',
                 'PANEL3', 'PANEL4', 'PANEL5', 'PANEL6', 'PANEL7')
     FULLGAME = FULLGAME
-    FIXED = ('PACKINFO', 'ANIMS', 'SWITCHES', 'TERRAIN', 'SNDDIR', 'DIALOGS', 'LOGS')
+    FIXED = ('PACKINFO', 'ANIMS', 'SWITCHES', 'TERRAIN', 'SNDDIR', 'DIALOGS', 'LOGS', 'DOORSND', 'VOICES')
 
     def __init__(self, args):
         super().__init__(args)
@@ -323,30 +260,15 @@ class StrifePacker(Packer):
                         re.findall(r'\{\s*"(\w+)",\s*FLOOR_(WATER|SLIME)', self.g.text['p_spec'])}
         if FULLGAME in self.wad:
             fail("this is for STRIFE0.WAD, the demo's")
+        for n in FRAMES:
+            self.wad.index['V_' + n] = self.wad.index[n]
         for n in set(PORTRAITS.values()):
             open(os.path.join(args.outdir, n + '.PIC'), 'wb').write(self.screen(self.wad.lump(n)))
 
     # --- pictures ---------------------------------------------------------
 
-    @staticmethod
-    def colours(patch):
-        used, w = set(), struct.unpack('<H', patch[:2])[0]
-        for p in struct.unpack('<%dI' % w, patch[8:8 + 4 * w]):
-            while patch[p] != 255:
-                used |= set(patch[p + 3:p + 3 + patch[p + 1]])
-                p += patch[p + 1] + 4
-        return len(used)
-
     def vpatches(self, cls):
-        icons = sorted({'I_' + s for s in self.g.sprites if 'I_' + s in self.wad})
-        out = []
-        for n in VPATCHES + icons + TITLE_VPATCHES:
-            for num in ([n + 'L', n + 'R'] if n + 'L' in self.CROPS else [n]):
-                raw = self.wad.lump(n) if n in self.wad else BLANK_PATCH
-                w, h = struct.unpack('<HH', raw[:4])
-                kind = 'run64' if self.colours(raw) > 16 else 'run16' if w * h > 4096 else 'alpha16'
-                out.append((num, kind, num if num in self.CROPS else n))
-        return out
+        return [(n, kind, 'V_' + n if n in FRAMES else n) for n, kind in vpatch_list(self.a.src)]
 
     def title_ui(self, num):
         return num.startswith(('M_', 'STCFN', 'STBFN'))
@@ -356,12 +278,15 @@ class StrifePacker(Packer):
 
     @staticmethod
     def screen(patch):
-        """A picture as big as the screen, raw."""
-        out, w = bytearray(64000), struct.unpack('<H', patch[:2])[0]
+        """The picture of who talks, raw: strife/p_dialog.cpp has its size and place."""
+        w, h, x0, y0 = struct.unpack('<4h', patch[:8])
+        if (w, h, x0, y0) != (298, 178, -11, -11):
+            fail('a picture of who talks has another size')
+        out = bytearray(w * h)
         for x, p in enumerate(struct.unpack('<%dI' % w, patch[8:8 + 4 * w])):
             while patch[p] != 255:
                 for y in range(patch[p + 1]):
-                    out[(patch[p] + y) * 320 + x] = patch[p + 3 + y]
+                    out[(patch[p] + y) * w + x] = patch[p + 3 + y]
                 p += patch[p + 1] + 4
         return bytes(out)
 
@@ -450,14 +375,14 @@ class StrifePacker(Packer):
     # --- conversations ----------------------------------------------------
 
     def dialogs(self, lev):
-        """Where each speech is, then the speeches: who, what they drop, their
-        voice, picture and number of choices, their name and what they say;
-        then the choices. Strings end in 0. Things are 0 for none, or their
-        number and one."""
+        """How many speeches are this level's own, then of all of them where
+        each is, then the speeches: who, what they drop, their voice, picture
+        and number of choices, their name and what they say; then the choices.
+        Strings end in 0. Things are 0 for none, or their number and one."""
         num = lambda t: 0 if t is None else self.g.types.index(t) + 1
         s0 = lambda t: t.encode('latin1') + b'\0'
         out, where = b'', []
-        base = 2 + 2 * len(lev.speech)
+        base = 4 + 2 * len(lev.speech)
         pics = sorted(set(PORTRAITS.values()))
         for s in lev.speech:
             where.append(base + len(out))
@@ -467,12 +392,20 @@ class StrifePacker(Packer):
                                pics.index(pic) + 1 if pic in pics else 0, len(s.choices)) + s0(s.name) + s0(s.text)
             for give, need, amount, text, yes, no, link, log in s.choices:
                 out += struct.pack('<H3H3HbH', num(give), *map(num, need), *amount, link, log) + s0(text) + s0(yes) + s0(no)
-        return struct.pack('<%dH' % (len(where) + 1), len(where), *where) + out
+        return struct.pack('<%dH' % (len(where) + 2), lev.ownspeech, len(where), *where) + out
 
     def extra_lumps(self, lev, texnum, flatnum):
         logs = b''.join(struct.pack('<H', int(n[3:])) + d.split(b'\0')[0] + b'\0' for n, d in self.wad.lumps
                         if re.fullmatch(r'LOG\d+', n))
-        return {'DIALOGS': self.dialogs(lev), 'LOGS': logs}
+        voices = [int(s[7:]) for s in self.g.sfx if s.startswith('sfx_VOC')]
+        doors = bytearray(max(texnum.values()) + 1)
+        for t, i in texnum.items():             # R_SoundNumForDoor
+            for kind, name in enumerate(('DORS', 'DORML', 'DORM', 'DORWL', 'DORWS', 'DORW'), 1):
+                if t.startswith(name):
+                    doors[i] = 3 if name == 'DORW' else kind
+                    break
+        return {'DIALOGS': self.dialogs(lev), 'LOGS': logs, 'DOORSND': bytes(doors),
+                'VOICES': struct.pack('<%dH' % len(voices), *voices)}
 
     def song_name(self, lump):
         return lump[2:] if lump.startswith('D_') else lump

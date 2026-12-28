@@ -211,7 +211,7 @@ HX_MEMBER(line_t, flags, operator int() const { return hx_line_flags(self()); })
 HX_MEMBER(line_t, special, operator int() const { return hx_line_special(self()); }
           void operator=(int s) { hx_set_line_special(self(), s); });
 HX_MEMBER(line_t, args, operator const byte *() const { return hx_line_args(self()); });
-#if HERETIC /* the pack has it for the first two of Hexen's arguments */
+#if !HEXEN /* the pack has it for the first two of Hexen's arguments */
 HX_MEMBER(line_t, tag, operator int() const {
   const byte *const args = hx_line_args(self());
   return args[0] | args[1] << 8;
@@ -234,7 +234,7 @@ struct line_t {
     line_t_flags flags;
     line_t_special special;
     line_t_args args;
-#if HERETIC
+#if !HEXEN
     line_t_tag tag;
 #endif
   };
@@ -326,7 +326,7 @@ struct polyobj_t {
 #if HEXEN
 extern polyobj_t *polyobjs;
 extern int po_NumPolyobjs;
-#else /* there are none in Heretic, so what goes through them goes too */
+#else /* there are none in the others, so what goes through them goes too */
 static polyobj_t *const polyobjs = NULL;
 static const int po_NumPolyobjs = 0;
 #endif
@@ -338,7 +338,7 @@ inline sector_t_flash::operator const hxsector_t *() const {
 }
 #if HEXEN
 inline sector_t_tag::operator int() const { return self()->flash->tag; }
-#else /* Heretic's are up to 999, and it has no sound sequences */
+#else /* the others' are up to 999, and they have no sound sequences */
 inline sector_t_tag::operator int() const { return self()->flash->tag | self()->flash->seqtype << 8; }
 #endif
 inline sector_t_linecount::operator int() const { return self()->flash->linecount; }

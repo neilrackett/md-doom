@@ -36,7 +36,7 @@ static const int8_t PSpriteSY[NUMCLASSES][NUMWEAPONS] = {
     {9, 20, 20, 20},   /* Mage */
     {10, 10, 10, 10},  /* Pig */
 };
-#else
+#elif HERETIC
 static const int8_t PSpriteSY[NUMWEAPONS] = {0, 5, 15, 15, 15, 15, 15, 15, 15};
 #endif
 
@@ -45,6 +45,9 @@ static const int8_t PSpriteSY[NUMWEAPONS] = {0, 5, 15, 15, 15, 15, 15, 15, 15};
 #if HEXEN
 static inline fixed_t floor_clip(const mobj_t *thing) { return thing->floorclip; }
 #define MF_SEETHROUGH (MF_SHADOW | MF_ALTSHADOW)
+#elif STRIFE
+static inline fixed_t floor_clip(const mobj_t *thing) { return thing->flags & MF_FEETCLIPPED ? FOOTCLIPSIZE : 0; }
+#define MF_SEETHROUGH (MF_SHADOW | MF_MVIS)
 #else
 static inline fixed_t floor_clip(const mobj_t *thing) {
   return (thing->flags2 & MF2_FEETARECLIPPED) && thing->z <= thing->subsector->sector->floorheight ? FOOTCLIPSIZE : 0;
@@ -160,8 +163,10 @@ static const int8_t *sector_lights(const sector_t *sec) {
 static void R_ProjectSprite(const mobj_t *thing) {
   vissprite_t vis;
 
+#if !STRIFE
   if (thing->flags2 & MF2_DONTDRAW) return;
 
+#endif
   /* transform the origin point */
   const fixed_t tr_x = thing->x - viewx, tr_y = thing->y - viewy;
   const fixed_t tz = FixedMul(tr_x, viewcos) + FixedMul(tr_y, viewsin);
@@ -252,10 +257,12 @@ static void R_DrawPSprite(const pspdef_t *psp) {
   vis.texturemid = (SCREENHEIGHT / 2) * FRACUNIT + FRACUNIT / 2 - (psp->sy - sprite_topoffset(lump));
 #if HEXEN
   const int8_t *const lower = PSpriteSY[player->pclass];
-#else
+#elif HERETIC
   const int8_t *const lower = PSpriteSY;
 #endif
+#if !STRIFE
   if (viewheight == SCREENHEIGHT) vis.texturemid -= lower[player->readyweapon] * FRACUNIT;
+#endif
   /* it does not move when the view looks up or down */
   vis.texturemid += (centery - viewheight / 2) * FRACUNIT;
   vis.x1 = MAX(x1, viewx1);
@@ -271,6 +278,12 @@ static void R_DrawPSprite(const pspdef_t *psp) {
       vis.stipple = (player->mo->flags2 & MF2_DONTDRAW) || (player->mo->flags & MF_SHADOW);
     else
       vis.stipple = (invulnerable & 8) != 0;
+  } else
+#elif STRIFE
+  const int invisible = player->powers[pw_invisibility];
+  vis.stipple = invisible > 4 * 32 || (invisible & (8 | 4));
+  if ((player->mo->flags & (MF_MVIS | MF_SHADOW)) == MF_MVIS) {
+    vis.colormap = INVERSECOLORMAP; /* when MVIS, use invulnerability colormap */
   } else
 #else
   const int invisible = player->powers[pw_invisibility];

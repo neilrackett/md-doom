@@ -21,6 +21,17 @@
 
 #define R ((8*PLAYERRADIUS)/7)
 
+#if STRIFE
+static const mline_t player_arrow[] = {
+    { { -R+R/8, 0 }, { R, 0 } }, // -----
+    { { R, 0 }, { R-R/2, R/4 } },  // ----->
+    { { R, 0 }, { R-R/2, -R/4 } },
+    { { -R+R/8, 0 }, { -R-R/8, R/4 } }, // >---->
+    { { -R+R/8, 0 }, { -R-R/8, -R/4 } },
+    { { -R+3*R/8, 0 }, { -R+R/8, R/4 } }, // >>--->
+    { { -R+3*R/8, 0 }, { -R+R/8, -R/4 } }
+};
+#else
 static const mline_t player_arrow[] = {
   { { -R+R/4, 0 }, { 0, 0} }, // center line.
   { { -R+R/4, R/8 }, { R, 0} }, // blade
@@ -33,6 +44,7 @@ static const mline_t player_arrow[] = {
   { { -R-R/4, R/8 }, { -R+R/8, R/8 } },
   { { -R-R/4, -R/8}, { -R+R/8, -R/8 } }
   };
+#endif
 
 #if HERETIC
 static const mline_t keysquare[] = {

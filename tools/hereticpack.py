@@ -50,17 +50,7 @@ class HereticGame(Game):
         self.tags = [n for _, n, _ in recs]
         self.links = {n: self.sfx.index(l) for k, n, l in recs if k}
         # What each monster drops, rather than what any of them might.
-        self.drops, who = {}, []
-        for m in re.finditer(r'case (MT_\w+)|P_DropItem\(actor, (MT_\w+)|(break)', self.funcs_text('A_NoBlocking')):
-            if m[1]:
-                who.append(m[1])
-            elif m[2]:
-                for w in who:
-                    self.drops.setdefault(w, []).append(m[2])
-            else:
-                who = []
-        if len(self.drops) < 10:
-            fail(f'found what {len(self.drops)} monsters drop, which is too few')
+        self.drops = self.drops_in(self.funcs_text('A_NoBlocking'), r'P_DropItem\(actor, ')
         self.funcs['A_NoBlocking'] = ''
 
     def funcs_text(self, name):
@@ -70,18 +60,6 @@ class HereticGame(Game):
 
 
 class HereticData(Data):
-    def _animdefs(self, game):
-        out = []
-        for tex, end, start, speed in re.findall(r'\{\s*(true|false),\s*"(\w+)",\s*"(\w+)",\s*(\d+)\s*\}',
-                                                 game.text['p_spec']):
-            order = self.texorder if tex == 'true' else self.flatorder
-            if start in order:
-                out.append(('texture' if tex == 'true' else 'flat',
-                            [(n, int(speed), 0) for n in order[order.index(start):order.index(end) + 1]]))
-        if not out:
-            fail('found no animations in p_spec')
-        return out
-
     def _mapinfo(self):
         maps = {}
         for name in self.wad.index:

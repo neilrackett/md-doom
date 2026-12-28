@@ -21,8 +21,8 @@
     __stack (== StackTop)
 */
 
-/* What MD/Hexen and MD/Heretic (rp/src/CMakeLists.txt defines __raven for
-   them) need of the flash for code over MD/DOOM. tools/build_data.sh reads
+/* What MD/Hexen, MD/Heretic and MD/Strife (rp/src/CMakeLists.txt defines
+   __raven for them) need of the flash for code over MD/DOOM. tools/build_data.sh reads
    this too. */
 __raven_code = DEFINED(__raven) ? 64k : 0;
 
@@ -39,8 +39,8 @@ MEMORY
        ~366 KB (debug); the largest level pack is ~794 KB. Move the
        boundary if either grows, and keep tools/levelpack.py's --budget
        default (the PACK_FLASH length) in step.
-       MD/Hexen and MD/Heretic: the game is bigger and its packs are built to
-       fit what it leaves: 436k and 716k. */
+       MD/Hexen, MD/Heretic and MD/Strife: the game is bigger and its packs
+       are built to fit what it leaves: 436k and 716k. */
     PACK_FLASH(rw) : ORIGIN = 0x1005D000 + __raven_code, LENGTH = 780k - __raven_code /* level asset pack */
 
 /* This is the default flash space for the app if you don't need room to store data */

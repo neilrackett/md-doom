@@ -11,15 +11,17 @@
 #   tools/build_data.sh [OUT.zip]     (default dist/doom/mddoom-level-packs.zip)
 #
 # or, with HEXEN=1, MD/Hexen's, under hexen/
-# (dist/hexen/mdhexen-level-packs.zip), or, with HERETIC=1, MD/Heretic's,
-# under heretic/ (dist/heretic/mdheretic-level-packs.zip).
+# (dist/hexen/mdhexen-level-packs.zip), with HERETIC=1, MD/Heretic's, under
+# heretic/ (dist/heretic/mdheretic-level-packs.zip), or with STRIFE=1,
+# MD/Strife's, under strife/ (dist/strife/mdstrife-level-packs.zip).
 #
 # Everything it needs it fetches into build/data, pinned: the shareware
-# DOOM1.WAD, the HEXEN.WAD of Hexen's demo or the shareware HERETIC1.WAD, by
-# its checksum, and whd_gen's source (rp2040-doom, which MD/DOOM does not
-# vendor; see tools/whd_gen) by its commit. The same inputs give
-# byte-identical packs. DOOM1_WAD=path, HEXEN_WAD=path or HERETIC1_WAD=path
-# uses a WAD you have, if it is that one.
+# DOOM1.WAD, the HEXEN.WAD of Hexen's demo, the shareware HERETIC1.WAD or the
+# STRIFE0.WAD of Strife's demo, by its checksum, and whd_gen's source
+# (rp2040-doom, which MD/DOOM does not vendor; see tools/whd_gen) by its
+# commit. The same inputs give byte-identical packs. DOOM1_WAD=path,
+# HEXEN_WAD=path, HERETIC1_WAD=path or STRIFE0_WAD=path uses a WAD you have,
+# if it is that one.
 # `make packs` runs this; so does the release.
 set -euo pipefail
 
@@ -47,6 +49,17 @@ elif [ "${HERETIC:-0}" = 1 ]; then
         https://youfailit.net/pub/idgames/idstuff/heretic/htic_v12.zip
         https://ftp.fu-berlin.de/pc/games/idgames/idstuff/heretic/htic_v12.zip"
     WAD_SHA256=3ab2f21828877e49e5eb3220785aaf8798050b7c4132003b5db7b8f3678bede4
+elif [ "${STRIFE:-0}" = 1 ]; then
+    GAME=strife
+    WAD_NAME=STRIFE0.WAD
+    WAD=${STRIFE0_WAD:-$WORK/$WAD_NAME}
+    # The demo's, v1.1 (9,934,413 bytes), from Rogue's own zip in the idgames
+    # archive: any mirror will do.
+    WAD_URLS="https://www.gamers.org/pub/idgames/roguestuff/strife11.zip
+        https://mirrors.lug.mtu.edu/idgames/roguestuff/strife11.zip
+        https://youfailit.net/pub/idgames/roguestuff/strife11.zip
+        https://ftp.fu-berlin.de/pc/games/idgames/roguestuff/strife11.zip"
+    WAD_SHA256=f7f557657cbfd5c7eacaaf9d8aaf3e80512467b51ebfb7c567078ef9bf648ef8
 else
     GAME=doom
     WAD_NAME=DOOM1.WAD
@@ -112,7 +125,7 @@ if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)" != "$RP2040_DOOM_COMM
 fi
 
 # The packs' budget is the window the firmware programs one into, which for
-# MD/Hexen and MD/Heretic is smaller by what their code takes.
+# MD/Hexen, MD/Heretic and MD/Strife is smaller by what their code takes.
 LD=$ROOT/rp/src/memmap_rp.ld
 KB=$(sed -nE 's/^ *PACK_FLASH\(rw\) *: *ORIGIN *=[^,]*, *LENGTH *= *([0-9]+)k.*/\1/p' "$LD")
 RAVEN_KB=$(sed -nE 's/^__raven_code *= *DEFINED\(__raven\) *\? *([0-9]+)k.*/\1/p' "$LD")

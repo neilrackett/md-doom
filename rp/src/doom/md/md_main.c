@@ -43,6 +43,8 @@
 #include "bg_mono_heretic.h"
 #elif HEXEN
 #include "bg_mono_hexen.h"
+#elif STRIFE
+#include "bg_mono_strife.h"
 #else
 #include "bg_mono.h"
 #endif
@@ -84,7 +86,7 @@ static void read_pack_map(void) {
 }
 
 /* The firmware's own screens: the logo and credit from desc/bg-mono.png
- * (bg-mono-hexen.png, bg-mono-heretic.png)
+ * (bg-mono-hexen.png, bg-mono-heretic.png, bg-mono-strife.png)
  * with a message in the clear band between them (rows 81..194). PLAYPAL
  * index 4 is white and 0 black in Doom's palette (and in the boot palette
  * below), and the LUT maps them to the nearest pens. */

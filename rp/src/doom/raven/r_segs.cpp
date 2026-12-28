@@ -337,9 +337,9 @@ void R_StoreWallRange(int start, int stop) {
     if (!fixedcolormap) {
       int lightnum = (frontsector->lightlevel >> LIGHTSEGSHIFT) + extralight;
 
-      if (HERETIC && v1.y == v2.y)
+      if (!HEXEN && v1.y == v2.y)
         lightnum--;
-      else if (HERETIC && v1.x == v2.x)
+      else if (!HEXEN && v1.x == v2.x)
         lightnum++;
       if (lightnum < 0) lightnum = 0;
       if (lightnum >= LIGHTLEVELS) lightnum = LIGHTLEVELS - 1;

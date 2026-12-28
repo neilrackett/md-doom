@@ -19,7 +19,7 @@ on:
     branches:
       - main
     # Documentation and the EmuMD host build (emu/, including the
-    # submodule, mdfw.ini, hexen.ini and heretic.ini) are not part of the
+    # submodule, mdfw.ini and the other games' .ini) are not part of the
     # firmware, so a change to nothing else does not need building. Keep
     # this list the same in pr.yml and release.yml.
     paths-ignore:
@@ -28,6 +28,7 @@ on:
       - 'mdfw.ini'
       - 'hexen.ini'
       - 'heretic.ini'
+      - 'strife.ini'
   workflow_dispatch:
 
 permissions:

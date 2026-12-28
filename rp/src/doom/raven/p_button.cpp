@@ -13,8 +13,8 @@
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 // GNU General Public License for more details.
 //
-// MD/Hexen and MD/Heretic: the wall switches of their p_switch.c, which the
-// pack has the map's of, by number: SWITCHES.
+// MD/Hexen, MD/Heretic and MD/Strife: the wall switches of their p_switch.c,
+// which the pack has the map's of, by number: SWITCHES.
 // Copyright (C) 2026 Neil Rackett, SPDX-License-Identifier: GPL-3.0-or-later,
 // for the changes.
 
@@ -23,7 +23,7 @@
 #include "p_local.h"
 #include "s_sound.h"
 
-static const hxswitch_t *switchlist;
+const hxswitch_t *switchlist;
 int numswitches;
 button_t buttonlist[MAXBUTTONS];
 
@@ -53,6 +53,12 @@ void P_StartButton(line_t * line, int w, int texture, int time)
 {
     int i;
 
+#if STRIFE
+    // See if button is already pressed
+    for (i = 0; i < MAXBUTTONS; i++)
+        if (buttonlist[i].btimer && buttonlist[i].line == line)
+            return;
+#endif
     for (i = 0; i < MAXBUTTONS; i++)
         if (!buttonlist[i].btimer)
         {
@@ -66,6 +72,7 @@ void P_StartButton(line_t * line, int w, int texture, int time)
     I_Error("P_StartButton: no button slots left!");
 }
 
+#if !STRIFE                     // whose breaks glass too: p_switch.cpp
 //==================================================================
 //
 //      Function that changes wall texture.
@@ -107,3 +114,4 @@ void P_ChangeSwitchTexture(line_t * line, int useAgain)
         }
     }
 }
+#endif

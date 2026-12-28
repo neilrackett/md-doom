@@ -33,13 +33,23 @@
 
 #define LEFT_DIR 0
 #define RIGHT_DIR 1
-#define ITEM_HEIGHT 20
 #define SELECTOR_XOFFSET (-28)
-#define SELECTOR_YOFFSET (-1)
 #define SLOTTEXTLEN 16
+#if STRIFE
+#define ITEM_HEIGHT 19
+#define SELECTOR_YOFFSET (-5)
+#define ASCII_CURSOR '_'
+#define VPATCH_FONTA VPATCH_STCFN
+#define VPATCH_FONTA_LAST VPATCH_STCFN_LAST
+#define VPATCH_FONTB VPATCH_STBFN
+#define VPATCH_FONTB_LAST VPATCH_STBFN_LAST
+#else
+#define ITEM_HEIGHT 20
+#define SELECTOR_YOFFSET (-1)
 #define ASCII_CURSOR '['
+#endif
 
-// What the two games call the same, or the like
+// What the games call the same, or the like
 #if HEXEN
 #define SFX_ASK SFX_CHAT
 #define SFX_SLIDE SFX_PICKUP_KEY
@@ -47,6 +57,14 @@
 #define SFX_MOVE SFX_FIGHTER_HAMMER_HITWALL
 #define SFX_BACK SFX_PICKUP_KEY
 #define SFX_OPEN SFX_PLATFORM_STOP
+#elif STRIFE
+#define SFX_ASK sfx_swtchn
+#define SFX_SLIDE sfx_stnmov
+#define SFX_CHOOSE sfx_swtchn
+#define SFX_MOVE sfx_pstop
+#define SFX_BACK sfx_swtchn
+#define SFX_OPEN sfx_swtchn
+#define SFX_CLOSE sfx_mtalht
 #else
 #define SFX_ASK sfx_chat
 #define SFX_SLIDE sfx_keyup
@@ -54,6 +72,9 @@
 #define SFX_MOVE sfx_switch
 #define SFX_BACK sfx_switch
 #define SFX_OPEN sfx_dorcls
+#endif
+#if !STRIFE
+#define SFX_CLOSE SFX_OPEN
 #endif
 
 // TYPES -------------------------------------------------------------------
@@ -69,11 +90,15 @@ enum : byte
 enum : byte
 {
     MENU_MAIN,
+#if !STRIFE
     MENU_CLASS,                 // or episode
+#endif
     MENU_SKILL,
     MENU_OPTIONS,
     MENU_OPTIONS2,
+#if !STRIFE
     MENU_FILES,
+#endif
     MENU_LOAD,
     MENU_SAVE,
     NUM_MENUS,
@@ -86,6 +111,9 @@ typedef struct
     void (*func) (int option);
     byte type;                  // ITT_
     byte option;                // for the function, or MENU_ to go to
+#if STRIFE
+    byte patch;                 // drawn instead, if the pack has it
+#endif
 } MenuItem_t;
 
 typedef struct
@@ -116,9 +144,15 @@ boolean mn_SuicideConsole;
 boolean md_booster_quit;        // quit to the Booster rather than GEM
 
 static byte InfoType;           // the page of INFO being shown, or 0
+#if !STRIFE
 static byte MenuPClass;         // or episode
+#endif
 static byte menu;               // MENU_
+#if STRIFE
+static byte itPos[NUM_MENUS] = {0, 1};  // the item selected in each
+#else
 static byte itPos[NUM_MENUS] = {0, 0, 2};       // the item selected in each
+#endif
 static int MenuTime;
 
 static boolean FileMenuKeySteal;
@@ -135,8 +169,17 @@ static int8_t quickload;
 
 static int DrText(const char *text, int x, int y, int font, int last, int space, boolean draw)
 {
-    while (const byte c = *text++)
+#if STRIFE
+    const int apart = 0;
+    space = 4;
+#else
+    const int apart = -1;
+#endif
+    while (byte c = *text++)
     {
+#if STRIFE
+        c = toupper(c);
+#endif
         const int patch = font + c - 33;
 
         if (c < 33 || patch > last || !vpatch_present(patch))
@@ -146,7 +189,7 @@ static int DrText(const char *text, int x, int y, int font, int last, int space,
         }
         if (draw)
             V_DrawPatch(x, y, patch);
-        x += vpatch_width(resolve_vpatch_handle(patch)) - 1;
+        x += vpatch_width(resolve_vpatch_handle(patch)) + apart;
     }
     return x;
 }
@@ -188,6 +231,13 @@ void MN_DrCenteredB(const char *text, int y)
     MN_DrTextB(text, 160 - MN_TextBWidth(text) / 2, y);
 }
 
+#if STRIFE
+void MN_DrawCursor(int x, int y)
+{
+    V_DrawPatch(x + SELECTOR_XOFFSET, y + SELECTOR_YOFFSET, VPATCH_M_CURS + gametic / 5 % 8);
+}
+#endif
+
 // ITEMS -------------------------------------------------------------------
 
 static void Pause(void)
@@ -226,7 +276,12 @@ static void SCEndGame(int option)
 static void SCMessages(int option)
 {
     messageson ^= 1;
+#if STRIFE
+    P_SetMessage(&players[consoleplayer],
+                 messageson ? "Conversation Text On" : "Conversation Text Off", true);
+#else
     P_SetMessage(&players[consoleplayer], messageson ? "MESSAGES ON" : "MESSAGES OFF", true);
+#endif
     S_StartSound(NULL, SFX_ASK);
 }
 
@@ -246,11 +301,20 @@ static void SCLoadGame(int option)
         quickload = option + 1;
 }
 
+static boolean CanSave(void)
+{
+#if STRIFE
+    if (players[0].health <= 0 || (players[0].cheats & CF_ONFIRE))
+        return false;
+#endif
+    return gamestate == GS_LEVEL;
+}
+
 static void SCSaveGame(int option)
 {
     char *const text = SlotText[option];
 
-    if (gamestate != GS_LEVEL)
+    if (!CanSave())
         return;
     if (!FileMenuKeySteal)
     {
@@ -267,6 +331,8 @@ static void SCSaveGame(int option)
     if (!text[0])
 #if HEXEN
         M_StringCopy(text, P_GetMapName(gamemap), SLOTTEXTLEN + 1);
+#elif STRIFE // without the "AREA  1: "
+        M_StringCopy(text, P_GetMapName(gamemap) + 9, SLOTTEXTLEN + 1);
 #else // without the "E1M1:  "
         M_StringCopy(text, P_GetMapName(gameepisode, gamemap) + 7, SLOTTEXTLEN + 1);
 #endif
@@ -276,6 +342,7 @@ static void SCSaveGame(int option)
         quicksave = option + 1;
 }
 
+#if !STRIFE
 static void SCClass(int option)
 {
 #if HERETIC
@@ -289,12 +356,15 @@ static void SCClass(int option)
     MenuPClass = option;
     menu = MENU_SKILL;
 }
+#endif
 
 static void SCSkill(int option)
 {
 #if HEXEN
     PlayerClass[consoleplayer] = (pclass_t) MenuPClass;
     G_DeferredNewGame((skill_t) option);
+#elif STRIFE
+    G_DeferedInitNew((skill_t) option);
 #else
     G_DeferedInitNew((skill_t) option, MenuPClass, 1);
 #endif
@@ -323,6 +393,13 @@ static void SCMusicVolume(int option)
     S_SetMusicVolume();
 }
 
+#if STRIFE
+static void SCVoiceVolume(int option)
+{
+    Slide(&snd_VoiceVolume, option, 0, 15);
+}
+#endif
+
 // With the status bar or without: the renderer has no smaller view.
 static void SCScreenSize(int option)
 {
@@ -335,13 +412,21 @@ static void SCScreenSize(int option)
 // These are only in the title pages' pack, like the classes' pictures.
 static void DrawMainMenu(void)
 {
+#if STRIFE
+    if (vpatch_present(VPATCH_M_STRIFE))
+        V_DrawPatch(84, 2, VPATCH_M_STRIFE);
+    // clear out the quicksave/quickload stuff
+    quicksave = 0;
+    quickload = 0;
+#else
     V_DrawPatch(88, 0, VPATCH_M_HTIC);
+#endif
 #if HEXEN
     const int frame = (MenuTime / 5) % 7;
 
     V_DrawPatch(37, 80, VPATCH_MAULO + (frame + 2) % 7);
     V_DrawPatch(278, 80, VPATCH_MAULO + frame);
-#else
+#elif HERETIC
     const int frame = (MenuTime / 3) % 18;
 
     V_DrawPatch(40, 10, VPATCH_M_SKL + 17 - frame);
@@ -371,8 +456,18 @@ static void DrawSkillMenu(void)
     for (int i = 0; i < 5; i++)
         MN_DrTextB(names[MenuPClass][i], 120, 44 + i * ITEM_HEIGHT);
 }
+#elif STRIFE
+static void DrawSkillMenu(void)
+{
+    V_DrawPatch(96, 14, VPATCH_M_NGAME);
+    if (vpatch_present(VPATCH_M_SKILL))
+        V_DrawPatch(54, 38, VPATCH_M_SKILL);
+    else
+        MN_DrCenteredB("CHOOSE YOUR SKILL LEVEL", 42);
+}
 #endif
 
+#if !STRIFE
 static void DrawFilesMenu(void)
 {
     // clear out the quicksave/quickload stuff
@@ -380,6 +475,18 @@ static void DrawFilesMenu(void)
     quickload = 0;
     P_ClearMessage(&players[consoleplayer]);
 }
+#endif
+
+#if STRIFE
+// Its left end, and then its middle and its right end, which come next
+static void DrawRow(int x, int y, int left, int width)
+{
+    V_DrawPatch(x, y, left);
+    for (int i = 1; i <= width; i++)
+        V_DrawPatch(x + 8 * i, y, left + 1);
+    V_DrawPatch(x + 8 * (width + 1), y, left + 2);
+}
+#endif
 
 static void DrawFileSlots(void)
 {
@@ -389,6 +496,16 @@ static void DrawFileSlots(void)
             SlotStatus[i] = SV_SlotText(i, SlotText[i], SLOTTEXTLEN + 1);
         slottextloaded = true;
     }
+#if STRIFE
+    V_DrawPatch(72, 28, menu == MENU_LOAD ? VPATCH_M_LOADG : VPATCH_M_SAVEG);
+    for (int i = 0; i < SV_SLOTS; i++)
+    {
+        const int y = 54 + i * ITEM_HEIGHT;
+
+        DrawRow(80 - 8, y + 7, VPATCH_M_LSLEFT, 24);
+        MN_DrTextA(SlotStatus[i] ? SlotText[i] : "empty slot", 80, y);
+    }
+#else
     MN_DrCenteredB(menu == MENU_LOAD ? "LOAD GAME" : "SAVE GAME", 10);
     for (int i = 0; i < SV_SLOTS; i++)
     {
@@ -405,8 +522,33 @@ static void DrawFileSlots(void)
         if (SlotStatus[i])
             MN_DrTextA(SlotText[i], 75, y + 5);
     }
+#endif
 }
 
+#if STRIFE
+// Under the item'th of a menu at y
+static void DrawThermo(int x, int y, int item, int width, int dot)
+{
+    y += ITEM_HEIGHT * (item + 1);
+    DrawRow(x, y + 6, VPATCH_M_THERML, width);
+    V_DrawPatch(x + 8 + dot * 8, y + 2, VPATCH_M_THERMO);
+}
+
+static void DrawOptionsMenu(void)
+{
+    V_DrawPatch(108, 15, VPATCH_M_OPTION);
+    MN_DrTextB(messageson ? "ON" : "OFF", 60 + MN_TextBWidth("CONVERSATION TEXT : "), 60 + ITEM_HEIGHT);
+    DrawThermo(60, 60, 2, 2, screenblocks == 11);
+}
+
+static void DrawOptions2Menu(void)
+{
+    DrawThermo(80, 35, 0, 16, snd_MaxVolume);
+    DrawThermo(80, 35, 2, 16, snd_MusicVolume);
+    DrawThermo(80, 35, 4, 16, snd_VoiceVolume);
+    DrawThermo(80, 35, 6, 10, mouseSensitivity);
+}
+#else
 static void DrawSlider(int x, int y, int width, int slot)
 {
     x += 24;
@@ -430,9 +572,21 @@ static void DrawOptions2Menu(void)
     DrawSlider(90, 60, 16, snd_MaxVolume);
     DrawSlider(90, 100, 16, snd_MusicVolume);
 }
+#endif
 
 // THE MENUS ---------------------------------------------------------------
 
+#if STRIFE
+static const MenuItem_t MainItems[] = {
+    {"NEW GAME", NULL, ITT_SETMENU, MENU_SKILL, VPATCH_M_NGAME},
+    {"OPTIONS", NULL, ITT_SETMENU, MENU_OPTIONS, VPATCH_M_OPTION},
+    {"LOAD GAME", NULL, ITT_SETMENU, MENU_LOAD, VPATCH_M_LOADG},
+    {"SAVE GAME", NULL, ITT_SETMENU, MENU_SAVE, VPATCH_M_SAVEG},
+#define HELP_ITEM 4
+    {"HELP", SCInfo, ITT_EFUNC, 0, VPATCH_M_RDTHIS},    // not in a level: Item()
+    {"QUIT GAME", SCQuitGame, ITT_EFUNC, 0, VPATCH_M_QUITG}
+};
+#else
 static const MenuItem_t MainItems[] = {
     {"NEW GAME", NULL, ITT_SETMENU, MENU_CLASS},
     {"OPTIONS", NULL, ITT_SETMENU, MENU_OPTIONS},
@@ -457,6 +611,7 @@ static const MenuItem_t FilesItems[] = {
     {"LOAD GAME", NULL, ITT_SETMENU, MENU_LOAD},
     {"SAVE GAME", NULL, ITT_SETMENU, MENU_SAVE}
 };
+#endif
 
 static const MenuItem_t LoadItems[SV_SLOTS] = {
     {NULL, SCLoadGame, ITT_EFUNC, 0},
@@ -483,6 +638,12 @@ static const MenuItem_t SkillItems[] = {
     {NULL, SCSkill, ITT_EFUNC, sk_medium},
     {NULL, SCSkill, ITT_EFUNC, sk_hard},
     {NULL, SCSkill, ITT_EFUNC, sk_nightmare}
+#elif STRIFE
+    {"TRAINING", SCSkill, ITT_EFUNC, sk_baby, VPATCH_M_JKILL},
+    {"ROOKIE", SCSkill, ITT_EFUNC, sk_easy, VPATCH_M_ROUGH},
+    {"VETERAN", SCSkill, ITT_EFUNC, sk_medium, VPATCH_M_HURT},
+    {"ELITE", SCSkill, ITT_EFUNC, sk_hard, VPATCH_M_ULTRA},
+    {"BLOODBATH", SCSkill, ITT_EFUNC, sk_nightmare, VPATCH_M_NMARE}
 #else
     {"THOU NEEDETH A WET-NURSE", SCSkill, ITT_EFUNC, sk_baby},
     {"YELLOWBELLIES-R-US", SCSkill, ITT_EFUNC, sk_easy},
@@ -492,6 +653,35 @@ static const MenuItem_t SkillItems[] = {
 #endif
 };
 
+#if STRIFE
+static const MenuItem_t OptionsItems[] = {
+    {"END GAME", SCEndGame, ITT_EFUNC, 0},
+    {"CONVERSATION TEXT : ", SCMessages, ITT_EFUNC, 0},
+    {"SCREEN SIZE", SCScreenSize, ITT_LRFUNC, 0},
+    {NULL, NULL, ITT_EMPTY, 0},
+    {"SOUND AND MOUSE...", NULL, ITT_SETMENU, MENU_OPTIONS2}
+};
+
+static const MenuItem_t Options2Items[] = {
+    {"SFX VOLUME", SCSfxVolume, ITT_LRFUNC, 0},
+    {NULL, NULL, ITT_EMPTY, 0},
+    {"MUSIC VOLUME", SCMusicVolume, ITT_LRFUNC, 0},
+    {NULL, NULL, ITT_EMPTY, 0},
+    {"VOICE VOLUME", SCVoiceVolume, ITT_LRFUNC, 0},
+    {NULL, NULL, ITT_EMPTY, 0},
+    {"MOUSE SENSITIVITY", SCMouseSensi, ITT_LRFUNC, 0},
+    {NULL, NULL, ITT_EMPTY, 0}
+};
+
+static const Menu_t Menus[NUM_MENUS] = {
+    {MainItems, DrawMainMenu, 97, 45, 6, MENU_NONE},
+    {SkillItems, DrawSkillMenu, 48, 63, 5, MENU_MAIN},
+    {OptionsItems, DrawOptionsMenu, 60, 60, 5, MENU_MAIN},
+    {Options2Items, DrawOptions2Menu, 80, 35, 8, MENU_OPTIONS},
+    {LoadItems, DrawFileSlots, 80, 54, SV_SLOTS, MENU_MAIN},
+    {SaveItems, DrawFileSlots, 80, 54, SV_SLOTS, MENU_MAIN}
+};
+#else
 static const MenuItem_t OptionsItems[] = {
     {"END GAME", SCEndGame, ITT_EFUNC, 0},
     {"MESSAGES : ", SCMessages, ITT_EFUNC, 0},
@@ -524,6 +714,7 @@ static const Menu_t Menus[NUM_MENUS] = {
     {LoadItems, DrawFileSlots, 70, 30, SV_SLOTS, MENU_FILES},
     {SaveItems, DrawFileSlots, 70, 30, SV_SLOTS, MENU_FILES}
 };
+#endif
 
 // The pages of INFO, which are in the title pages' pack only. The first, how
 // to buy the whole game, is Heretic's shareware's.
@@ -531,12 +722,25 @@ static const char InfoPages[][7] = {
 #if HERETIC
     "ORDER",
 #endif
-    "HELP1", "HELP2", "CREDIT"
+    "HELP1", "HELP2",
+#if STRIFE
+    "HELP3",
+#endif
+    "CREDIT"
 };
 
 static int ItemCount(void)
 {
     return Menus[menu].itemCount - (menu == MENU_MAIN && gamestate != GS_DEMOSCREEN);
+}
+
+static const MenuItem_t *Item(int i)
+{
+#if STRIFE
+    if (menu == MENU_MAIN && i >= HELP_ITEM && gamestate != GS_DEMOSCREEN)
+        i++;
+#endif
+    return &Menus[menu].items[i];
 }
 
 void MN_Ticker(void)
@@ -548,7 +752,11 @@ void MN_Ticker(void)
 void MN_Drawer(void)
 {
     static const char questions[][40] = {
+#if STRIFE
+        "Do you really want to leave?",
+#else
         "ARE YOU SURE YOU WANT TO QUIT?",
+#endif
         "ARE YOU SURE YOU WANT TO END THE GAME?",
         "DO YOU WANT TO QUICKSAVE THE GAME NAMED",
         "DO YOU WANT TO QUICKLOAD THE GAME NAMED",
@@ -576,11 +784,22 @@ void MN_Drawer(void)
         m->drawFunc();
     for (int i = 0; i < ItemCount(); i++)
     {
-        if (m->items[i].text)
-            MN_DrTextB(m->items[i].text, m->x, m->y + i * ITEM_HEIGHT);
+        const MenuItem_t *const item = Item(i);
+
+#if STRIFE
+        if (item->patch && vpatch_present(item->patch))
+            V_DrawPatch(m->x, m->y + i * ITEM_HEIGHT, item->patch);
+        else
+#endif
+        if (item->text)
+            MN_DrTextB(item->text, m->x, m->y + i * ITEM_HEIGHT);
     }
+#if STRIFE
+    MN_DrawCursor(m->x, m->y + itPos[menu] * ITEM_HEIGHT);
+#else
     V_DrawPatch(m->x + SELECTOR_XOFFSET, m->y + itPos[menu] * ITEM_HEIGHT + SELECTOR_YOFFSET,
                 MenuTime & 16 ? VPATCH_M_SLCTR1 : VPATCH_M_SLCTR2);
+#endif
 }
 
 // KEYS --------------------------------------------------------------------
@@ -663,6 +882,20 @@ static boolean FunctionKey(int key)
         Ask(ASK_QUICKLOAD);
         S_StartSound(NULL, SFX_ASK);
     }
+#if STRIFE
+    else if (playing && !CanSave() && (key == key_menu_save || key == key_menu_qsave))
+    {
+        S_StartSound(NULL, sfx_oof);
+    }
+    else if (playing && key == key_menu_detail)
+    {
+        // haleyjd 20110211: toggle autouse health state
+        player->cheats ^= CF_AUTOHEALTH;
+        P_SetMessage(player, player->cheats & CF_AUTOHEALTH
+                     ? "Auto use health ON" : "Auto use health OFF", true);
+        S_StartSound(NULL, SFX_ASK);
+    }
+#endif
     else if (playing && (key == key_menu_save || (key == key_menu_qsave && quicksave <= 0)))
     {
         Open(MENU_SAVE);
@@ -756,6 +989,10 @@ boolean MN_Responder(event_t *event)
     if (event->type != ev_keydown)
         return false;
 
+#if STRIFE
+    if (menuindialog)
+        return P_DialogResponder(key);
+#endif
     if (InfoType)
     {
         InfoType = key == KEY_ESCAPE ? 0 : (InfoType + 1) % ((int) arrlen(InfoPages) + 1);
@@ -790,7 +1027,7 @@ boolean MN_Responder(event_t *event)
 
     if (*pos >= count)
         *pos = 0;
-    const MenuItem_t *const item = &m->items[*pos];
+    const MenuItem_t *const item = Item(*pos);
 
     if (key == key_menu_down || key == key_menu_up)
     {
@@ -798,7 +1035,7 @@ boolean MN_Responder(event_t *event)
         {
             *pos = (*pos + (key == key_menu_down ? 1 : count - 1)) % count;
         }
-        while (m->items[*pos].type == ITT_EMPTY);
+        while (Item(*pos)->type == ITT_EMPTY);
         S_StartSound(NULL, SFX_MOVE);
     }
     else if (key == key_menu_left || key == key_menu_right)
@@ -830,7 +1067,7 @@ boolean MN_Responder(event_t *event)
     {
         for (int i = 0; i < count; i++)
         {
-            if (m->items[i].text && toupper(key) == m->items[i].text[0])
+            if (Item(i)->text && toupper(key) == Item(i)->text[0])
             {
                 *pos = i;
                 return true;
@@ -856,6 +1093,6 @@ void MN_DeactivateMenu(void)
     MenuActive = false;
     FileMenuKeySteal = false;
     paused = false;
-    S_StartSound(NULL, SFX_OPEN);
+    S_StartSound(NULL, SFX_CLOSE);
     P_ClearMessage(&players[consoleplayer]);
 }

@@ -113,7 +113,7 @@
 #define CART_SPLIT_OFFSET                (CART_SHARED_VARIABLES_OFFSET + 8)
 #define CART_HUD_PALETTE_OFFSET                                               \
   (CART_SHARED_VARIABLES_OFFSET + (20 * 4))      /* $4060 */
-#if RAVEN
+#if HEXEN || HERETIC
 #define CART_SPLIT_LINE                  160
 #else
 #define CART_SPLIT_LINE                  168 /* STATUS_BAR_TOP */

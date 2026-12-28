@@ -80,11 +80,23 @@ static int demosequence;
 static int pagetic;
 
 typedef struct {
+#if STRIFE
+  char lump[9];
+  int8_t song; /* 0 is to go on with the last one */
+#else
   char lump[7];
   uint8_t advisor; /* with Heretic's parental advisory */
+#endif
   int16_t tics;
 } page_t;
-#if HEXEN
+#if STRIFE /* D_DoAdvanceDemo, without its films of the game */
+static const char songs[][8] = {"", TITLE_SONG, "FMINTR"};
+static const page_t pages[] = {{"TITLEPIC", 1, 6 * TICRATE}, {"RGELOGO", 0, 4 * TICRATE},
+                               {"PANEL1", 2, 7 * TICRATE},   {"PANEL2", 0, 9 * TICRATE},
+                               {"PANEL3", 0, 12 * TICRATE},  {"PANEL4", 0, 11 * TICRATE},
+                               {"PANEL5", 0, 10 * TICRATE},  {"PANEL6", 0, 16 * TICRATE},
+                               {"CREDIT", 0, 12 * TICRATE}};
+#elif HEXEN
 static const page_t pages[] = {{"TITLE", false, 490}, {"CREDIT", false, 200}};
 #else
 static const page_t pages[] = {{"TITLE", false, 210}, {"TITLE", true, 140}, {"CREDIT", false, 200},
@@ -120,16 +132,22 @@ void H2_DoAdvanceDemo(void) {
   gameaction = ga_nothing;
   if (demosequence < 0) {
     HX_UseTitlePack();
+#if !STRIFE
     S_StartSongName(TITLE_SONG, true);
+#endif
   }
   gamestate = GS_DEMOSCREEN;
   players[0].playerstate = PST_LIVE; /* don't reborn */
   if (++demosequence == (int)arrlen(pages) - (HERETIC && gamemode != shareware)) demosequence = 0;
   pagetic = pages[demosequence].tics;
+#if STRIFE
+  if (pages[demosequence].song) S_StartSongName(songs[pages[demosequence].song], true);
+#endif
 }
 
 /* ---- what the status bars and the endings share ---- */
 
+#if !STRIFE
 void HX_DrawText(const hx_text_t *text, int time, int left, int y) {
   const int count = (time - 10) / TEXTSPEED;
   int x = left;
@@ -165,6 +183,7 @@ void HX_DrawBigNumber(int val, int x, int y) {
   if (val > 9) HX_DrawBigDigit(val / 10 % 10, x + 12, y);
   HX_DrawBigDigit(val % 10, x + 24, y);
 }
+#endif
 
 boolean HX_CheckForSkip(void) {
   player_t *const player = &players[consoleplayer];
@@ -206,6 +225,9 @@ const char *HX_CheatArgs(const char *cheat) {
 
 /* ---- a frame ---- */
 
+#if !STRIFE
+#define P_DialogPictureUp() false /* nobody has anything to say */
+
 static void DrawMessage(void) {
   const player_t *const player = &players[0];
 
@@ -219,16 +241,19 @@ static void DrawMessage(void) {
 #endif
   MN_DrTextA(player->message, x, 1);
 }
+#endif
 
 void HX_DrawOverlays(void) {
   switch (gamestate) {
     case GS_LEVEL:
-      if (automapactive) AM_Drawer();
+      if (automapactive && !P_DialogPictureUp()) AM_Drawer();
       SB_Drawer();
       break;
+#if !STRIFE
     case GS_INTERMISSION:
       IN_Drawer();
       break;
+#endif
     case GS_FINALE:
       F_Drawer();
       break;
@@ -240,23 +265,34 @@ void HX_DrawOverlays(void) {
 #endif
       break;
   }
+#if STRIFE
+  if (paused && !MenuActive && !typeofask) V_DrawPatch((SCREENWIDTH - 68) / 2, 4, VPATCH_M_PAUSE);
+#else
   if (paused && !MenuActive && !typeofask) V_DrawPatch(160, 5, VPATCH_PAUSED);
   DrawMessage();
+#endif
   MN_Drawer();
 }
 
 static void Display(void) {
   if (setsizeneeded) R_ExecuteSetViewSize();
   pd_begin_frame();
-  if (gamestate == GS_LEVEL && !automapactive) R_RenderPlayerView(&players[0]);
+  if (gamestate == GS_LEVEL && !automapactive && !P_DialogPictureUp()) R_RenderPlayerView(&players[0]);
   pd_end_frame(0);
 }
 
 /* ---- what the platform wants to know (hx_c.h) ---- */
 
 void HX_ShowMessage(const char *text) { P_SetMessage(&players[0], text, true); }
-boolean HX_BarShown(void) { return gamestate == GS_LEVEL && (viewheight < SCREENHEIGHT || automapactive); }
+boolean HX_BarShown(void) {
+  if (P_DialogPictureUp()) return false; /* which covers most of it */
+  return gamestate == GS_LEVEL && (viewheight < SCREENHEIGHT || automapactive);
+}
+#if STRIFE
+boolean HX_MenuUp(void) { return MenuActive || menuindialog; }
+#else
 boolean HX_MenuUp(void) { return MenuActive; }
+#endif
 boolean HX_AsksYesNo(void) { return typeofask != 0; }
 
 #if HEXEN

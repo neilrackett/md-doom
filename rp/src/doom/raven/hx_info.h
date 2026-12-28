@@ -62,7 +62,9 @@ typedef sfixed<FRACBITS, uint8_t> units8_t;
 typedef struct
 {
     uint32_t flags;
+#if !STRIFE
     uint32_t flags2;
+#endif
     int16_t doomednum;
     int16_t spawnhealth;
     uint16_t spawnstate, seestate, painstate, meleestate, missilestate;

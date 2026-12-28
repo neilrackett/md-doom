@@ -292,8 +292,10 @@ visplane_t *R_FindPlane(fixed_t height, int picnum, int lightlevel, int special)
   if (picnum == skyflatnum) height = lightlevel = 0; /* all skys map together */
 #if HEXEN
   if (special < 201 || special > 224) special = 0;   /* nor do flats scroll otherwise */
-#else
+#elif HERETIC
   if (special != 4 && (special < 20 || special > 24)) special = 0;
+#else
+  special = 0;
 #endif
 
   visplane_t *check = visplanes;
@@ -327,6 +329,8 @@ static void R_SetupFrame(player_t *player) {
     viewx += ((M_Random() % (intensity << 2)) - (intensity << 1)) << FRACBITS;
     viewy += ((M_Random() % (intensity << 2)) - (intensity << 1)) << FRACBITS;
   }
+#elif STRIFE
+#define lookdir pitch
 #else
   if (player->chickenTics && player->chickenPeck) { /* Set chicken attack view position */
     viewx += player->chickenPeck * finecosine[viewangle >> ANGLETOFINESHIFT];

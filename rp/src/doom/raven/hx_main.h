@@ -22,6 +22,7 @@ void H2_DoAdvanceDemo(void);
  * pictures. */
 void HX_UseTitlePack(void);
 
+#if !STRIFE
 /* hx_main.cpp: a text, and as much of it as has been typed after so many
  * tics */
 typedef struct {
@@ -40,6 +41,7 @@ void HX_DrawBackFlat(void);
 /* Large digits, and a number of up to three */
 void HX_DrawBigDigit(int digit, int x, int y);
 void HX_DrawBigNumber(int val, int x, int y);
+#endif
 /* Whether the player has just pressed attack or use */
 boolean HX_CheckForSkip(void);
 

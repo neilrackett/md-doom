@@ -1276,9 +1276,10 @@ static void clip_columns(int yl, int yh) {
 #define translate_picnum(picnum) flat_translation(picnum)
 
 /* MD/Hexen: how far a flat that scrolls has gone. The specials are in
- * threes, for its three speeds. MD/Heretic: all of them go east, at five. */
+ * threes, for its three speeds. MD/Heretic: all of them go east, at five.
+ * MD/Strife: none do. */
 static void scroll_flat(int special, fixed_t &xfrac, fixed_t &yfrac) {
-    if (!special) return;
+    if (!special || STRIFE) return;
 #if HERETIC
     xfrac -= ((leveltime >> 1 & 63) << (special == 4 ? 3 : special - 20) & 63) * FRACUNIT;
 #else

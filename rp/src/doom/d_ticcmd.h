@@ -35,13 +35,17 @@ typedef struct
     signed char	forwardmove;	// *2048 for move
     signed char	sidemove;	// *2048 for move
     short angleturn;            // <<16 for angle delta
-#if RAVEN /* MD/Hexen: no chat, no net game */
+#if STRIFE /* no chat, no net game */
+    byte buttons2;              // BT2_*
+#elif RAVEN /* MD/Hexen: no chat, no net game */
     byte lookfly;               // look/fly up/down/centering
 #else
     byte chatchar;
 #endif
     byte buttons;
-#if RAVEN
+#if STRIFE
+    byte inventory;             // what to use or drop: its place + 1
+#elif RAVEN
     byte arti;                  // artitype_t to use
 #else
     // villsa [STRIFE] according to the asm,

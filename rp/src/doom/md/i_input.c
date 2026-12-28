@@ -120,21 +120,32 @@ enum { PAD_PLAY, PAD_PLAY_NO_STICKS, PAD_MENU, PAD_MESSAGE, PAD_CONTEXTS };
 #define PAD_KEY_PREVWEAPON KEY_NUMLOCK
 #define PAD_KEY_NEXTWEAPON KEY_SCRLCK
 
+#if STRIFE /* its own keys: M_BindStrifeControls */
+#define PAD_KEY_JUMP 'a'
+#define PAD_KEY_INVLEFT KEY_INS
+#define PAD_KEY_INVRIGHT KEY_DEL
+#else
+#define PAD_KEY_JUMP '/'
+#define PAD_KEY_INVLEFT '['
+#define PAD_KEY_INVRIGHT ']'
+#endif
+
 static const uint8_t s_pad_keys[PAD_CONTEXTS][PAD_BUTTONS] = {
     /* up, down, left, right, South, East, North, West, left shoulder,
      * right shoulder, left trigger, right trigger, Select, Start, and the
      * joystick's fire or the right mouse button */
 #if RAVEN
-    /* MD/Hexen: with sticks the d-pad picks an artifact and East uses it,
-     * and South jumps; without, West uses it and the shoulders pick the
-     * next weapon and artifact. MD/Heretic: nobody jumps, so South uses
-     * and opens as West does. */
-    {KEY_UPARROW, KEY_DOWNARROW, '[', ']', HEXEN ? '/' : ' ', KEY_ENTER,
+    /* MD/Hexen and MD/Strife: with sticks the d-pad picks an artifact and
+     * East uses it, and South jumps; without, West uses it and the shoulders
+     * pick the next weapon and artifact. MD/Heretic: nobody jumps, so South
+     * uses and opens as West does. */
+    {KEY_UPARROW, KEY_DOWNARROW, PAD_KEY_INVLEFT, PAD_KEY_INVRIGHT,
+     HERETIC ? ' ' : PAD_KEY_JUMP, KEY_ENTER,
      PAD_KEY_NEXTWEAPON, ' ', PAD_KEY_PREVWEAPON, PAD_KEY_NEXTWEAPON,
      KEY_RSHIFT, KEY_RCTRL, KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_RCTRL,
-     ' ', HEXEN ? '/' : PAD_KEY_PREVWEAPON, KEY_ENTER, PAD_KEY_NEXTWEAPON, ']', KEY_RSHIFT, KEY_RCTRL,
-     KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
+     ' ', HERETIC ? PAD_KEY_PREVWEAPON : PAD_KEY_JUMP, KEY_ENTER, PAD_KEY_NEXTWEAPON,
+     PAD_KEY_INVRIGHT, KEY_RSHIFT, KEY_RCTRL, KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
 #else
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, ' ',
      KEY_RCTRL, PAD_KEY_NEXTWEAPON, ' ', PAD_KEY_PREVWEAPON,
@@ -235,6 +246,20 @@ void I_MD_WeaponRumble(int weapon) {
       {120, 200, 12},  /* arc of death */
       {255, 200, 20},  /* Bloodscourge */
       {90, 40, 10},    /* snout */
+  };
+#elif STRIFE
+  static const uint8_t kick[11][3] = {
+      {120, 60, 10},   /* punch dagger */
+      {40, 140, 10},   /* electric crossbow */
+      {60, 160, 10},   /* assault gun */
+      {200, 80, 14},   /* mini missile launcher */
+      {255, 80, 16},   /* grenade launcher */
+      {90, 140, 10},   /* flame thrower */
+      {120, 200, 12},  /* Mauler */
+      {255, 255, 25},  /* Sigil */
+      {40, 140, 10},   /* poison bow */
+      {200, 80, 14},   /* white phosphorus grenades */
+      {255, 200, 20},  /* Mauler's torpedo */
   };
 #else
   static const uint8_t kick[NUMWEAPONS][3] = {
@@ -404,4 +429,7 @@ void I_InputInit(void) {
   ikbd_set_esc_auto_exit(false);
   key_prevweapon = PAD_KEY_PREVWEAPON;
   key_nextweapon = PAD_KEY_NEXTWEAPON;
+#if STRIFE
+  M_BindStrifeControls();
+#endif
 }

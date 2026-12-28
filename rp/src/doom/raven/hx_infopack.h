@@ -92,7 +92,9 @@ static constexpr packed_mobjinfo packmobjinfo()
         const mobjsrc_t &s = mobjsrc[i];
         mobjinfo_t &m = p.m[i];
         m.flags = s.flags;
+#if !STRIFE
         m.flags2 = s.flags2;
+#endif
         m.doomednum = (int16_t) (fits(s.doomednum + 1, 32767) - 1);
         m.spawnhealth = (int16_t) fits(s.spawnhealth, 32767);
         m.spawnstate = (uint16_t) s.spawnstate;

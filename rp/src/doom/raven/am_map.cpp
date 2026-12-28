@@ -70,6 +70,14 @@ const char *P_GetMapName(int episode, int map)
 {
     return LevelNames[(episode - 1) * 9 + map - 1];
 }
+#elif STRIFE
+const char *P_GetMapName(int map)
+{
+    // haleyjd 08/31/10: [STRIFE] Changed for Strife level names.
+    static const char *const mapnames[] = { HUSTR_32, HUSTR_33, HUSTR_34 };
+
+    return mapnames[map - FIRSTMAP];
+}
 #endif
 
 boolean automapactive = false;
@@ -112,6 +120,7 @@ static vertex_t oldplr;
 
 static int followplayer = 1;    // specifies whether to follow the player around
 
+#if !STRIFE
 static const byte antialias[NUMALIAS][8] = {
 #if HEXEN
     {83, 84, 85, 86, 87, 88, 89, 90},
@@ -123,6 +132,7 @@ static const byte antialias[NUMALIAS][8] = {
     {75, 76, 77, 78, 79, 80, 81, 103}
 #endif
 };
+#endif
 
 static short mapystart = 0;     // y-value for the start of the map bitmap...used in
                                                                                 //the parallax stuff.
@@ -130,8 +140,10 @@ static short mapxstart = 0;     //x-value for the bitmap.
 
 // Functions
 
+#if !STRIFE
 static void DrawWuLine(int X0, int Y0, int X1, int Y1, const byte * BaseColor,
                 int NumLevels, unsigned short IntensityBits);
+#endif
 
 #if HEXEN
 static void DrawWorldTimer(void);
@@ -547,6 +559,9 @@ void AM_Ticker(void)
 
 static void AM_clearFB(void)
 {
+#if STRIFE                      // which has a plain one
+    memset(fb, BACKGROUND, SCREENWIDTH * (SCREENHEIGHT - SBARHEIGHT));
+#else
     int dmapx;
     int dmapy;
 
@@ -587,6 +602,7 @@ static void AM_clearFB(void)
             *dest++ = row[tx < 64 ? tx : 127 - tx];
         }
     }
+#endif
 }
 
 // Based on Cohen-Sutherland clipping algorithm but with a slightly
@@ -704,6 +720,7 @@ static void AM_drawFline(fline_t * fl, int color)
     int x, y, dx, dy, sx, sy, ax, ay, d;
     switch (color)
     {
+#if !STRIFE
         case WALLCOLORS:
             DrawWuLine(fl->a.x, fl->a.y, fl->b.x, fl->b.y,
                        &antialias[0][0], 8, 3);
@@ -716,6 +733,7 @@ static void AM_drawFline(fline_t * fl, int color)
             DrawWuLine(fl->a.x, fl->a.y, fl->b.x, fl->b.y,
                        &antialias[2][0], 8, 3);
             break;
+#endif
         default:
             {
                 // For debugging only
@@ -778,6 +796,7 @@ static void AM_drawFline(fline_t * fl, int color)
     }
 }
 
+#if !STRIFE
 /* Wu antialiased line drawer.
  * (X0,Y0),(X1,Y1) = line to draw
  * BaseColor = color # of first color in block used for antialiasing, the
@@ -965,6 +984,7 @@ static void DrawWuLine(int X0, int Y0, int X1, int Y1, const byte * BaseColor,
        and so needs no weighting */
     PUTDOT(X1, Y1, &BaseColor[0], NULL);
 }
+#endif // !STRIFE
 
 static void AM_drawMline(mline_t * ml, int color)
 {
@@ -994,19 +1014,27 @@ static void AM_drawWalls(void)
         if (seen)
         {
             const int special = lines[i].special;
+#if STRIFE
+            // villsa [STRIFE]
+            if (special == 145 || special == 186)
+            {
+                AM_drawMline(&l, SPWALLCOLORS);
+            }
+            else
+#endif
             if (!lines[i].backsector)
             {
                 AM_drawMline(&l, WALLCOLORS);
             }
             else
             {
-                if (HERETIC && special == 39)
+                if (!HEXEN && special == 39)
                 {               // teleporters
                     AM_drawMline(&l, WALLCOLORS + WALLRANGE / 2);
                 }
                 else if (flags & ML_SECRET) // secret door
                 {
-                    if (cheating)
+                    if (cheating && !STRIFE)
                         AM_drawMline(&l, 0);
                     else
                         AM_drawMline(&l, WALLCOLORS);
@@ -1024,7 +1052,7 @@ static void AM_drawWalls(void)
                 {               // inter-level teleport/game-winning exit -- both are red
                     AM_drawMline(&l, BLOODRED);
                 }
-#else
+#elif HERETIC
                 else if (special == 26 || special == 32)
                 {
                     AM_drawMline(&l, BLUEKEY);
@@ -1059,7 +1087,7 @@ static void AM_drawWalls(void)
         }
         else
         {
-            AM_drawMline(&l, GRAYS + 3);
+            AM_drawMline(&l, CTWALLCOLORS);
         }
     }
 
@@ -1115,7 +1143,7 @@ static void AM_drawLineCharacter(const mline_t * lineguy, int lineguylines, fixe
 static void AM_drawPlayers(void)
 {
     AM_drawLineCharacter(player_arrow, NUMPLYRLINES, 0, plr->mo->angle,
-                         WHITE, plr->mo->x, plr->mo->y);
+                         YOURCOLORS, plr->mo->x, plr->mo->y);
 }
 
 #if HERETIC
@@ -1144,8 +1172,21 @@ static void AM_drawThings(int colors, int colorrange)
         t = sectors[i].thinglist;
         while (t)
         {
+            fixed_t radius = 16 << FRACBITS;
+#if STRIFE
+            // villsa [STRIFE] almost re-written
+            // specific things can have different radius, color and appearence
+            if (t->flags & (MF_MISSILE | MF_SPECIAL))
+                colors = MISSILECOLORS;
+            else if (t->flags & MF_COUNTKILL)
+                colors = SHOOTABLECOLORS;
+            else
+                colors = THINGCOLORS;
+            if (colors != THINGCOLORS)
+                radius = t->radius;
+#endif
             AM_drawLineCharacter(thintriangle_guy, NUMTHINTRIANGLEGUYLINES,
-                                 16 << FRACBITS, t->angle, colors,
+                                 radius, t->angle, colors,
                                  t->x, t->y);
             t = t->snext;
         }
@@ -1165,11 +1206,13 @@ void AM_Drawer(void)
     DrawWorldTimer();
 #endif
 
-    if (cheating == 2)
+    if (cheating == 2 || (STRIFE && plr->powers[pw_allmap] > 1))
         AM_drawThings(THINGCOLORS, THINGRANGE);
 
 #if HEXEN
     MN_DrTextA(P_GetMapName(gamemap), 38, 144);
+#elif STRIFE
+    MN_DrTextA(P_GetMapName(gamemap), 0, 153);
 #else
     if (gameskill == sk_baby)
     {

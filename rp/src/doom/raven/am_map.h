@@ -61,6 +61,21 @@
 #define AM_PLR7_COLOR 106       // Hazel
 #define AM_PLR8_COLOR 234       // Purple
 
+#if STRIFE
+#define BACKGROUND      240     // haleyjd [STRIFE]
+#define YOURCOLORS      224
+#define WALLCOLORS      5       // villsa [STRIFE]
+#define WALLRANGE       16
+#define TSWALLCOLORS    16
+#define FDWALLCOLORS    122     // villsa [STRIFE]
+#define CDWALLCOLORS    116
+#define CTWALLCOLORS    19      // villsa [STRIFE]
+#define SPWALLCOLORS    243     // villsa [STRIFE]
+#define THINGCOLORS     233     // villsa [STRIFE]
+#define MISSILECOLORS   227     // villsa [STRIFE]
+#define SHOOTABLECOLORS 235     // villsa [STRIFE]
+#define THINGRANGE      0
+#else
 #define BACKGROUND	PARCH
 #define YOURCOLORS	WHITE
 #define YOURRANGE	0
@@ -79,6 +94,8 @@
 #define GRIDCOLORS	(GRAYS + GRAYSRANGE/2)
 #define GRIDRANGE	0
 #define XHAIRCOLORS	GRAYS
+#define CTWALLCOLORS	(GRAYS + 3)     // on the map, but not seen yet
+#endif
 
 // drawing stuff
 

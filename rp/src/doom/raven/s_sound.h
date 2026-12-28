@@ -23,6 +23,10 @@
 
 extern int snd_MaxVolume;
 extern int snd_MusicVolume;
+#if STRIFE
+extern int snd_VoiceVolume;
+void S_StartVoice(int sound_id);
+#endif
 
 // MD/Hexen: what makes a sound can also be a sector or a polyobj, by
 // SECTOR_ORG() and POLY_ORG() (h2def.h, doomdef.h).

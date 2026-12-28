@@ -9,8 +9,9 @@
 ## README.md). TOS= a TOS image (default: EmuMD's EmuTOS); MONO=1 a mono
 ## monitor (ST high res); RECORD=FILE.avi records picture and sound until
 ## you quit; EMUMD= another EmuMD checkout.
-## HEXEN=1 runs MD/Hexen, here and with emu-tt, and HERETIC=1 MD/Heretic;
-## their packs go in emu/sd/hexen and emu/sd/heretic.
+## HEXEN=1 runs MD/Hexen, here and with emu-tt, HERETIC=1 MD/Heretic and
+## STRIFE=1 MD/Strife; their packs go in emu/sd/hexen, emu/sd/heretic and
+## emu/sd/strife.
 EMUMD ?= emu/emumd
 EMU_INI = $(if $(filter-out doom,$(GAME)),-f $(GAME).ini)
 .PHONY: emu

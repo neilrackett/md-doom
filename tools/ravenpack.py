@@ -13,6 +13,7 @@ frames, worked out from the states each thing can reach; and the sounds are in
 SOUNDS.DAT, which the game streams from the SD card."""
 import argparse
 import concurrent.futures
+import itertools
 import math
 import multiprocessing
 import os
@@ -114,24 +115,35 @@ class Game:
         # What sounds.cpp calls them: Hexen's SNDINFO maps those to lumps.
         self.sounds = rd('sounds.cpp')
         self.tags = re.findall(r'^\s*SOUND\("([^"]*)"', self.sounds, re.M)
-        self.map_form(rd('../raven/hx_map.h'))
-        self.functions({f: rd(f + '.cpp') for f in self.SOURCES})
-
-    def map_form(self, hx_map):
-        """The form of the map's lumps: their order, and its flags."""
+        # The form of the map's lumps: their order, and its flags.
+        hx_map = rd('../raven/hx_map.h')
         self.maplumps = [n for n in re.findall(r'^\s*HXL_(\w+),', hx_map, re.M) if n != 'LABEL']
         self.flags = {m[1]: int(m[2], 0) for m in re.finditer(r'^#define (LF_\w+|HXP_\w+)\s+(\w+)', hx_map, re.M)}
-
-    def functions(self, sources):
-        """The text of each source, and of each function in them."""
         self.funcs, self.text = {}, {}
-        for f, t in sources.items():
-            t = re.sub(r'//.*', '', t)
+        for f in self.SOURCES:
+            t = re.sub(r'//.*', '', rd(f + '.cpp'))
             f = os.path.basename(f)
             self.text[f] = t
             for m in re.finditer(r'^(?:static\s+)?(?:void|boolean|mobj_t \*|int)\s*\*?\s*(\w+)\s*\([^;{]*\)\s*\{(.*?)^\}',
                                  t, re.S | re.M):
                 self.funcs[m[1]] = re.sub(r'(case\s+|[=!]=\s*)(MT_|S_)\w+', '', m[2])
+
+    @staticmethod
+    def drops_in(text, drops):
+        """What each monster drops, by a switch on what it is; `drops` is what
+        comes before the name of the thing."""
+        out, who = {}, []
+        for m in re.finditer(r'case (MT_\w+)|' + drops + r'(MT_\w+)|(break)', text):
+            if m[1]:
+                who.append(m[1])
+            elif m[2]:
+                for w in who:
+                    out.setdefault(w, []).append(m[2])
+            else:
+                who = []
+        if len(out) < 10:
+            fail(f'found what {len(out)} monsters drop, which is too few')
+        return out
 
     STOP = re.compile(r'^(P_|S_|R_|G_|SB_|UI_|I_|M_|Z_)')
 
@@ -174,11 +186,24 @@ class Game:
 class Data:
     """What the WAD's own tables say. A game's own has these to add:
 
-    _animdefs(game)  ('flat' or 'texture', [(name, tics, randmax)..]) each
     _mapinfo()       what PACKINFO is made of, by map
     _sndinfo(game)   {sound's name: lump}, {map: song}
     _switches(game)  (texture, texture, sound) each
     """
+
+    def _animdefs(self, game):
+        """('flat' or 'texture', [(name, tics, randmax)..]) each. They are in
+        the code, but for Hexen's."""
+        out = []
+        for tex, end, start, speed in re.findall(r'\{\s*(true|false),\s*"(\w+)",\s*"(\w+)",\s*(\d+)\s*\}',
+                                                 game.text['p_spec']):
+            order = self.texorder if tex == 'true' else self.flatorder
+            if start in order and end in order:
+                out.append(('texture' if tex == 'true' else 'flat',
+                            [(n, int(speed), 0) for n in order[order.index(start):order.index(end) + 1]]))
+        if not out:
+            fail('found no animations in p_spec')
+        return out
 
     def __init__(self, wad, game):
         self.wad = wad
@@ -217,6 +242,8 @@ class Level:
     SKY = 'F_SKY'           # the flat that is the sky
     OPTIONS = 31            # which of a thing's flags the engine wants
     strings = ()            # of its scripts
+    VANISH = ()             # specials of lines whose middle texture can go
+    CHANGES = 1             # what a switch can change of its line
     seqthings = ()          # which say what a sector sounds like
 
     def __init__(self, data, game, name, cls):
@@ -312,9 +339,9 @@ class Level:
                 f |= flag['LF_HASSPECIAL']
                 spec.append(struct.pack('<HHBBBBBBBB', i, f, special, *args, lineid, 0))
             texs = [t for s in (s0, s1) if s != 0xffff for t in self.sides[s][2:5]]
-            if (special and set(texs) & swtex) or (lineid and scripted):
+            if (special and set(texs) & swtex) or special in self.VANISH or (lineid and scripted):
                 f |= flag['LF_TEXMUTABLE']
-                texchanges += 6 if lineid and scripted else 1
+                texchanges += 6 if lineid and scripted else self.CHANGES
             if i in polylines:
                 f |= flag['LF_POLY']
             lines.append(struct.pack('<HHHHH', vmap[v1], vmap[v2], sidemap[s0],
@@ -545,12 +572,30 @@ class Posterizer:
         rgb = [playpal[3 * i:3 * i + 3] for i in range(256)]
         self.dist = [[2 * (a[0] - b[0]) ** 2 + 4 * (a[1] - b[1]) ** 2 + 3 * (a[2] - b[2]) ** 2 for b in rgb]
                      for a in rgb]
+        self.known = {}         # by counts: the merges so far, and where the rest come from
 
     def table(self, counts, quality):
         """The colour to use for each colour, given how often each occurs."""
         to = list(range(256))
         if not quality:
             return to
+        known, rest = self.known.setdefault(tuple(counts), ([], self.merges(counts)))
+        members = {c: [c] for c in to}
+        for i in itertools.count():
+            if i == len(known):
+                known.append(next(rest, (math.inf, 0, 0)))
+            cost, keep, drop = known[i]
+            if cost > quality:
+                break
+            members[keep] += members.pop(drop)
+        for k, m in members.items():
+            for c in m:
+                to[c] = k
+        return to
+
+    def merges(self, counts):
+        """(cost, colour kept, colour that becomes it) each, in the order that
+        they are taken, which is the same whatever the quality."""
         log2 = lambda x: math.log2(x) if x else 0.0
         members = {c: [c] for c in range(256) if counts[c]}
         weight = {c: counts[c] for c in members}
@@ -571,9 +616,8 @@ class Posterizer:
         while len(members) > 2:
             a = min(best, key=lambda k: best[k][0])
             c, keep, e, b = best[a]
-            if c > quality:
-                break
             drop = b if keep == a else a
+            yield c, keep, drop
             members[keep] += members.pop(drop)
             weight[keep] += weight.pop(drop)
             err[keep] = e
@@ -588,10 +632,6 @@ class Posterizer:
                         n = (*cost(k, keep), keep)
                         if n[0] < best[k][0]:
                             best[k] = n
-        for k, m in members.items():
-            for c in m:
-                to[c] = k
-        return to
 
 
 def posts(patch):

@@ -1,6 +1,6 @@
-# MD/DOOM, MD/Heretic & MD/Hexen
+# MD/DOOM, MD/Heretic, MD/Hexen & MD/Strife
 
-<img alt="The title screens of MD/DOOM, MD/Heretic and MD/Hexen" src="desc/hero.webp" width="100%" />
+<img alt="The title screens of MD/DOOM, MD/Heretic, MD/Hexen and MD/Strife" src="desc/hero.webp" width="100%" />
 
 The [SidecarTridge Multi-device](https://sidecartridge.com) is brilliant, but can it run DOOM?
 
@@ -8,7 +8,7 @@ The [SidecarTridge Multi-device](https://sidecartridge.com) is brilliant, but ca
 
 ## Introduction
 
-DOOM, Heretic and Hexen running at full speed, in full detail with every sound effect and OPL2 music track on every ST, TT and Falcon.
+DOOM, Heretic, Hexen and Strife running at full speed, in full detail with every sound effect and OPL2 music track on every ST, TT and Falcon.
 
 - **16 colours** on an ST or STE, **256** on a TT or Falcon, and **monochrome** in ST high res
 - **Sound effects and OPL2 music together**, through DMA sound if you have it or the YM2149 if you don't
@@ -19,6 +19,7 @@ DOOM, Heretic and Hexen running at full speed, in full detail with every sound e
 | [MD/DOOM](#mddoom)       | Shareware episode, nine levels | Doomguy                 | No          | `/doom`        | `MDDOOM.TOS`             |
 | [MD/Heretic](#mdheretic) | Shareware episode, nine levels | Corvus                  | Yes         | `/heretic`     | `MDHERTIC.TOS`           |
 | [MD/Hexen](#mdhexen)     | Demo, four levels              | Fighter, cleric or mage | Yes         | `/hexen`       | `MDHEXEN.TOS`            |
+| [MD/Strife](#mdstrife)   | Demo, three levels             | A mercenary             | Yes         | `/strife`      | `MDSTRIFE.TOS`           |
 
 ## MD/DOOM
 
@@ -60,6 +61,22 @@ What's different from the PC (Hexen needs a good deal more memory than Doom, so 
 - The pages at the end of the game change without fading
 - There's no multiplayer, no demos and no development cheats
 
+## MD/Strife
+
+<img alt="Acolytes close in on a crossbow's electric bolt in MD/Strife" src="desc/action-strife.webp" width="640" />
+
+MD/Strife is the one with people to talk to. Take jobs, buy ammunition and armour, choose what to say and join the Movement against the Order in the three levels of the demo of Strife: Quest for the Sigil, going back and forth between them, with the characters' voices, an inventory and saved games on your SD card.
+
+MD/Strife isn't on the releases page yet, so for now you'll need to [build it](#building) and its [level packs](#level-packs) yourself.
+
+What's different from the PC:
+
+- Monsters and things always face you
+- The town, by far the biggest level, has some of its wall and floor colours merged, and a few long animations have fewer frames
+- Anything see-through on the PC is drawn as every other pixel
+- Pages and levels change without fading into each other
+- There's no multiplayer, and no demos
+
 ## Installation
 
 You can install the games from the official [SidecarTridge Multi-device store](https://md-store.sidecartridge.com/#atari-st) using the Booster web app, or manually if you prefer. Either way you'll need to download the level packs from the [releases page](https://neilrackett.com/atarist/md-doom) and copy them to your SD card.
@@ -68,18 +85,19 @@ You can install the games from the official [SidecarTridge Multi-device store](h
 
 1. Download the `.uf2`, the `.json` and the level packs of each game you want from the [releases page](https://neilrackett.com/atarist/md-doom). The `.json` has the game's name in it, and the `.uf2` with the same file name goes with it.
 2. Copy the `.uf2` and `.json` into the `/apps` folder of your SidecarT's microSD card.
-3. Extract the `doom`, `heretic` or `hexen` folder from the level packs' `.zip` file and copy it to the root of your SD card.
+3. Extract the `doom`, `heretic`, `hexen` or `strife` folder from the level packs' `.zip` file and copy it to the root of your SD card.
 4. On the Booster screen, press ESC for the app list and select the game.
 5. To return to Booster, power on your ST while holding the SELECT button on your SidecarT, or press **B** when you quit the game.
 
-| Files in the folder         | What they are                                                        |
-| --------------------------- | -------------------------------------------------------------------- |
-| `*.WHX`                     | The levels, with their graphics (and in MD/DOOM their sound effects) |
-| `SOUNDS.DAT`                | MD/Heretic's and MD/Hexen's sound effects: without it there are none |
-| `D_*.MUS` and `GENMIDI.OP2` | The music and its instruments: without them there's none             |
-| `HER*.HXS` or `HEX*.HXS`    | Your saved games in MD/Heretic or MD/Hexen                           |
+| Files in the folder                  | What they are                                                        |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| `*.WHX`                              | The levels, with their graphics (and in MD/DOOM their sound effects) |
+| `SOUNDS.DAT`                         | Every game's sound effects but MD/DOOM's: without it there are none  |
+| `D_*.MUS` and `GENMIDI.OP2`          | The music and its instruments: without them there's none             |
+| `M_*.PIC`                            | In MD/Strife, the pictures of some of the people you talk to         |
+| `HER*.HXS`, `HEX*.HXS` or `STR*.HXS` | Your saved games in MD/Heretic, MD/Hexen or MD/Strife                |
 
-A new version of MD/Heretic or MD/Hexen that keeps its saved games differently won't list the old ones, and if the level packs have changed, a level starts afresh with what you were carrying.
+A new version of MD/Heretic, MD/Hexen or MD/Strife that keeps its saved games differently won't list the old ones, and if the level packs have changed, a level starts afresh with what you were carrying.
 
 ### Starting from the desktop
 
@@ -97,17 +115,17 @@ The sticks are proportional, and the gamepad rumbles when you fire, land a punch
 
 ### In the game
 
-| Action                | Keyboard                               | Mouse               | Joystick (port 1) | Xpad gamepad                                 | Xpad without sticks                                                   |
-| --------------------- | -------------------------------------- | ------------------- | ----------------- | -------------------------------------------- | --------------------------------------------------------------------- |
-| Walk                  | ↑ ↓ or keypad 8, 2                     | Forwards, backwards | Up, down          | Left stick or d-pad                          | D-pad                                                                 |
-| Turn                  | ← → or keypad 4, 6                     | Left, right         | Left, right       | Right stick (or d-pad in Doom)               | D-pad                                                                 |
-| Strafe                | Hold Alternate                         | Hold left button    |                   | Left stick                                   | Hold West (X) (Doom)                                                  |
-| Run                   | Hold Shift                             |                     |                   | Left stick all the way, or hold left trigger | Hold North (Y) (Doom), left trigger (Heretic, Hexen)                  |
-| Fire or attack        | Control                                | Right button        | Fire              | Right trigger (or East (B) in Doom)          | South (A)                                                             |
-| Use (doors, switches) | Space                                  |                     |                   | West (X) (or South (A) in Doom, Heretic)     | East (B)                                                              |
-| Change weapon         | 1 to 7 (Doom), 1 to 4 (Heretic, Hexen) |                     |                   | Shoulders or North (Y)                       | Shoulders (Doom), left shoulder (Heretic, Hexen), North (Y) (Heretic) |
-| Automap               | Tab                                    |                     |                   | Select                                       | Select                                                                |
-| Pause                 | Undo                                   |                     |                   |                                              |                                                                       |
+| Action                | Keyboard                                                      | Mouse               | Joystick (port 1) | Xpad gamepad                                 | Xpad without sticks                                               |
+| --------------------- | ------------------------------------------------------------- | ------------------- | ----------------- | -------------------------------------------- | ----------------------------------------------------------------- |
+| Walk                  | ↑ ↓ or keypad 8, 2                                            | Forwards, backwards | Up, down          | Left stick or d-pad                          | D-pad                                                             |
+| Turn                  | ← → or keypad 4, 6                                            | Left, right         | Left, right       | Right stick (or d-pad in Doom)               | D-pad                                                             |
+| Strafe                | Hold Alternate                                                | Hold left button    |                   | Left stick                                   | Hold West (X) (Doom)                                              |
+| Run                   | Hold Shift                                                    |                     |                   | Left stick all the way, or hold left trigger | Hold North (Y) (Doom), left trigger (the others)                  |
+| Fire or attack        | Control                                                       | Right button        | Fire              | Right trigger (or East (B) in Doom)          | South (A)                                                         |
+| Use (doors, switches) | Space                                                         |                     |                   | West (X) (or South (A) in Doom, Heretic)     | East (B)                                                          |
+| Change weapon         | 1 to 7 (Doom), 1 to 4 (Heretic, Hexen), 1 to 3 and 6 (Strife) |                     |                   | Shoulders or North (Y)                       | Shoulders (Doom), left shoulder (the others), North (Y) (Heretic) |
+| Automap               | Tab                                                           |                     |                   | Select                                       | Select                                                            |
+| Pause                 | Undo                                                          |                     |                   |                                              |                                                                   |
 
 ### More for Heretic and Hexen
 
@@ -124,6 +142,25 @@ The sticks are proportional, and the gamepad rumbles when you fire, land a punch
 | Use an artifact by name (Hexen)  | 5 to 0         |                   |                     |
 | Use one of each artifact (Hexen) | Backspace      |                   |                     |
 
+### More for Strife
+
+| Action                          | Keyboard                   | Xpad gamepad        | Xpad without sticks |
+| ------------------------------- | -------------------------- | ------------------- | ------------------- |
+| Talk to somebody                | Space                      | West (X)            | East (B)            |
+| Choose what to say              | ↑ ↓ or 1 to 5, then Return | D-pad and South (A) | D-pad and South (A) |
+| Choose an item                  | Insert and Delete          | D-pad left, right   | Right shoulder      |
+| Use the item                    | Return                     | East (B)            | West (X)            |
+| Drop the item                   | Backspace                  |                     |                     |
+| Say what the item is            | Q                          |                     |                     |
+| Use a medkit                    | H                          |                     |                     |
+| Show your mission               | W                          |                     |                     |
+| Show your keys                  | K                          |                     |                     |
+| Show your skills and ammunition | Z                          |                     |                     |
+| Jump                            | A                          | South (A)           | North (Y)           |
+| Look up, down, ahead            | Keypad 9, 3, 1             |                     |                     |
+| Electric or poison bolts        | 2 again                    |                     |                     |
+| Show the last message again     | /                          |                     |                     |
+
 ### Menus and settings
 
 | Action                                  | Keyboard     | Mouse        | Joystick (port 1) | Xpad gamepad           |
@@ -132,8 +169,8 @@ The sticks are proportional, and the gamepad rumbles when you fire, land a punch
 | Move, change a setting                  | ↑ ↓ ← →      |              | All directions    | D-pad or left stick    |
 | Select, yes                             | Return, Y    | Right button | Fire              | South (A)              |
 | Back, no                                | Backspace, N |              |                   | East (B)               |
-| Save, load (Heretic, Hexen)             | F2, F3       |              |                   |                        |
-| Quick-save, quick-load (Heretic, Hexen) | F6, F9       |              |                   |                        |
+| Save, load (not in Doom)                | F2, F3       |              |                   |                        |
+| Quick-save, quick-load (not in Doom)    | F6, F9       |              |                   |                        |
 | Sound volume                            | F4           |              |                   |                        |
 | End game                                | F7           |              |                   |                        |
 | Messages on, off                        | F8           |              |                   |                        |
@@ -182,7 +219,7 @@ On an STE, or any other machine with DMA sound, both play through the DMA chip. 
 
 ## Level packs
 
-Your SidecarT has only got 1,152KB available for both code and data, and the smallest we can compress Doom's shareware WAD to is 1,758KB, so the games load level packs one at a time (maximum ~768KB each), which contain just the map, sprites, textures, flats and sounds needed. MD/Hexen has one for each level and class, and MD/Heretic and MD/Hexen keep their sound effects in a file of their own.
+Your SidecarT has only got 1,152KB available for both code and data, and the smallest we can compress Doom's shareware WAD to is 1,758KB, so the games load level packs one at a time (maximum ~768KB each), which contain just the map, sprites, textures, flats and sounds needed. MD/Hexen has one for each level and class, and all but MD/DOOM keep their sound effects in a file of their own.
 
 The releases page has them ready made, but if you'd like to build them yourself, `make packs` does it all: it downloads the shareware or demo version of the game and the source of rp2040-doom's `whd_gen` (all pinned, in `tools/build_data.sh`), builds the packs and the music, and zips them as the release ships them. You'll need git, cmake, a C++ compiler and Python 3, and for Heretic `bsdtar` (macOS has it; on Linux it is in `libarchive-tools`).
 
@@ -190,6 +227,7 @@ The releases page has them ready made, but if you'd like to build them yourself,
 make packs              # dist/doom/mddoom-level-packs.zip
 HERETIC=1 make packs    # dist/heretic/mdheretic-level-packs.zip
 HEXEN=1 make packs      # dist/hexen/mdhexen-level-packs.zip
+STRIFE=1 make packs     # dist/strife/mdstrife-level-packs.zip
 ```
 
 ### Using another WAD
@@ -239,13 +277,14 @@ Sound: DMA refill or YM    ◄──$FA4100──  8-channel sfx + OPL2 music on
 Clone with `--recursive`, or run `git submodule update --init --recursive` before the first build.
 
 ```bash
-# Production builds (pico_w) of all three games
+# Production builds (pico_w) of MD/DOOM, MD/Heretic and MD/Hexen
 make
 
 # Just one of them
 make doom
 make heretic
 make hexen
+make strife
 
 # Debug build (bumps the patch version)
 make debug
@@ -261,6 +300,7 @@ Each game is built in its own folder, and `make debug`, `make packs` and `make e
 | MD/DOOM    |             | `dist/doom`    | `uuid-doom.txt` or `APP_UUID_KEY`            |
 | MD/Heretic | `HERETIC=1` | `dist/heretic` | `uuid-heretic.txt` or `HERETIC_APP_UUID_KEY` |
 | MD/Hexen   | `HEXEN=1`   | `dist/hexen`   | `uuid-hexen.txt` or `HEXEN_APP_UUID_KEY`     |
+| MD/Strife  | `STRIFE=1`  | `dist/strife`  | `uuid-strife.txt` or `STRIFE_APP_UUID_KEY`   |
 
 For example, `HERETIC=1 make debug`.
 
@@ -268,13 +308,14 @@ Flash and RAM are both nearly full; `AGENTS.md` has the budgets, the architectur
 
 ### Running it on your computer
 
-You can also run the games on your Mac or Linux PC, no SidecarT required, using [EmuMD](https://neilrackett.com/atarist/emumd) in the `emu/emumd` submodule. It builds the firmware for your computer and runs it in a version of [Hatari](https://www.hatari-emu.org) with a Multi-device on its cartridge port, with a folder standing in for the microSD card. You'll need the tools in [EmuMD's README](https://neilrackett.com/atarist/emumd#getting-started) and the [level packs](#level-packs) in `emu/sd/doom`, `emu/sd/heretic` or `emu/sd/hexen`, then:
+You can also run the games on your Mac or Linux PC, no SidecarT required, using [EmuMD](https://neilrackett.com/atarist/emumd) in the `emu/emumd` submodule. It builds the firmware for your computer and runs it in a version of [Hatari](https://www.hatari-emu.org) with a Multi-device on its cartridge port, with a folder standing in for the microSD card. You'll need the tools in [EmuMD's README](https://neilrackett.com/atarist/emumd#getting-started) and the [level packs](#level-packs) in the game's folder in `emu/sd` (`emu/sd/doom`, say), then:
 
 ```bash
 emu/emumd/tools/mdfw hatari            # once: builds EmuMD's Hatari, downloads EmuTOS
 make emu                               # builds and runs MD/DOOM in Hatari
 HERETIC=1 make emu                     # builds and runs MD/Heretic
 HEXEN=1 make emu                       # builds and runs MD/Hexen
+STRIFE=1 make emu                      # builds and runs MD/Strife
 make emu MONO=1                        # MD/DOOM on a mono monitor
 make emu RECORD=doom.avi               # records picture and sound until you quit
 make emu-tt                            # MD/DOOM on a TT, in 256 colours
@@ -291,10 +332,10 @@ For more on coding for the SidecarT, [the docs are here](https://docs.sidecartri
 ## Thanks
 
 - Graham Sanderson, for [rp2040-doom](https://github.com/kilograham/rp2040-doom), whose engine and renderer made all of this possible
-- The [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom) team, whose Heretic and Hexen ours are based on
+- The [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom) team, whose Heretic, Hexen and Strife ours are based on
 
 ## License
 
 Source code is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for the full text. The vendored engine and games (`rp/src/doom/`) keep their own licences: GPLv2 for the Chocolate Doom code and BSD-3-Clause for the RP2040-specific parts, with the files altered for this port marked as such. [Xpad](https://neilrackett.com/atarist/atarist-xpad), included as the `lib/xpad` submodule, is BSD-2-Clause.
 
-No game data is included in this repository. Doom is a trademark of id Software, and Heretic and Hexen are trademarks of their respective owners.
+No game data is included in this repository. Doom is a trademark of id Software, and Heretic, Hexen and Strife are trademarks of their respective owners.

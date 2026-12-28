@@ -20,7 +20,7 @@ extern "C" {
 #endif
 
 /* What the game being built is called, and its folder on the SD card; of
- * Raven's, also the first song. */
+ * Raven's and Strife, also the first song. */
 #if HEXEN
 #define GAME_NAME "Hexen"
 #define GAME_FOLDER "/hexen"
@@ -29,6 +29,10 @@ extern "C" {
 #define GAME_NAME "Heretic"
 #define GAME_FOLDER "/heretic"
 #define TITLE_SONG "TITL"
+#elif STRIFE
+#define GAME_NAME "Strife"
+#define GAME_FOLDER "/strife"
+#define TITLE_SONG "STRIFE"
 #else
 #define GAME_NAME "DOOM"
 #define GAME_FOLDER "/doom"

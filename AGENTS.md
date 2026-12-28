@@ -75,13 +75,14 @@ Top-level build is driven by `build.sh` in the repo root:
 ./build.sh pico_w release 123e4567-e89b-12d3-a456-426614174000
 ```
 
-`make` (release, no version bump, all three games: MD/Hexen, MD/Heretic, then
-MD/DOOM), `make doom`, `make hexen` and `make heretic` (one of them), `make debug`
-(bumps the version; MD/DOOM, or MD/Hexen with `HEXEN=1`, or MD/Heretic with
-`HERETIC=1`) and `make uart` are the day-to-day entry points. The UUIDs come from
-`uuid-doom.txt`, `uuid-hexen.txt` and `uuid-heretic.txt`, or from `APP_UUID_KEY`,
-`HEXEN_APP_UUID_KEY` and `HERETIC_APP_UUID_KEY` in the environment, which come
-first.
+`make` (release, no version bump, the three games that are released: MD/Hexen,
+MD/Heretic, then MD/DOOM), `make doom`, `make hexen`, `make heretic` and
+`make strife` (one of them), `make debug` (bumps the version; MD/DOOM, or MD/Hexen
+with `HEXEN=1`, MD/Heretic with `HERETIC=1` or MD/Strife with `STRIFE=1`) and
+`make uart` are the day-to-day entry points. The UUIDs come from `uuid-doom.txt`,
+`uuid-hexen.txt`, `uuid-heretic.txt` and `uuid-strife.txt`, or from `APP_UUID_KEY`,
+`HEXEN_APP_UUID_KEY`, `HERETIC_APP_UUID_KEY` and `STRIFE_APP_UUID_KEY` in the
+environment, which come first.
 
 Required host environment:
 - ARM GNU Toolchain 14.2 or newer — export `PICO_TOOLCHAIN_PATH` to its `arm-none-eabi/bin` dir. (15.2.rel1 is what this repo was first built with.)
@@ -95,10 +96,10 @@ For on-hardware debugging:
 - Optional helpers: `ARM_GDB_PATH` (the `arm-none-eabi/bin` dir) and `PICO_OPENOCD_PATH` (OpenOCD's `tcl` dir).
 
 Build flow (orchestrated by `build.sh`):
-1. Runs `tools/bump_version.sh`, which increments the patch in `version-doom.txt` (`version-hexen.txt` and `version-heretic.txt` for the others; each game has a version of its own) and syncs it to `rp/version.txt`, `target/version.txt` and `target/atarist/version.txt`. Set `SKIP_VERSION_BUMP=1` to release the version as-is (this is what `make`, `make doom`, `make hexen` and `make heretic` do). Those three copies and `target_firmware.h` are committed as MD/DOOM's, which is why `make` builds it last; after `make hexen` or `make heretic` alone they are that game's.
+1. Runs `tools/bump_version.sh`, which increments the patch in `version-doom.txt` (`version-hexen.txt`, `version-heretic.txt` and `version-strife.txt` for the others; each game has a version of its own) and syncs it to `rp/version.txt`, `target/version.txt` and `target/atarist/version.txt`. Set `SKIP_VERSION_BUMP=1` to release the version as-is (this is what `make` and `make doom`, `hexen`, `heretic` and `strife` do). Those three copies and `target_firmware.h` are committed as MD/DOOM's, which is why `make` builds it last; after `make hexen`, `make heretic` or `make strife` alone they are that game's.
 2. Builds the Atari ST target (`target/atarist/build.sh`) via `stcmd make`. Enforces a **16 KB hard limit** on `BOOT.BIN` (the cartridge code budget — `CART_CARTRIDGE_CODE_SIZE` in `rp/src/include/cart_shared.h`, mirrored as `CARTRIDGE_CODE_SIZE` in `target/atarist/src/main.s`); a build that exceeds it aborts with `ERROR: cartridge code is N bytes; limit is 16384`. A separate copy (`FIRMWARE.IMG`) is then padded to 64 KB to fill the entire shared region, and `firmware.py` converts it into `rp/src/include/target_firmware.h` (a C byte array embedded in the RP firmware). `FORCE_NO_DMA=1` in the environment forces the m68k to report "no DMA sound" so the YM path can be tested on an STE.
 3. Builds the RP firmware (`rp/build.sh`): pins submodule versions (pico-sdk 2.2.0, pico-extras sdk-2.2.0, fatfs-sdk at a specific commit), runs CMake, produces `rp/dist/rp-<board>.uf2`. The FatFs configuration lives at `rp/src/ff/ffconf.h` and shadows the submodule's default via `target_include_directories(... BEFORE PRIVATE)` in `rp/src/CMakeLists.txt`, so the `fatfs-sdk` submodule stays pristine.
-4. Computes MD5, renames to `dist/doom/<APP_UUID>-<VERSION>.uf2`, and substitutes UUID/MD5/version into `dist/doom/<APP_UUID>.json` from the `desc/app-doom.json` template (the others' are `desc/app-hexen.json` and `desc/app-heretic.json`, and their files go in `dist/hexen` and `dist/heretic`). A build empties its own game's folder first, not the others'.
+4. Computes MD5, renames to `dist/doom/<APP_UUID>-<VERSION>.uf2`, and substitutes UUID/MD5/version into `dist/doom/<APP_UUID>.json` from the `desc/app-doom.json` template (the others' are `desc/app-hexen.json`, `desc/app-heretic.json` and `desc/app-strife.json`, and their files go in `dist/hexen`, `dist/heretic` and `dist/strife`). A build empties its own game's folder first, not the others'.
 
 ### Build gotchas
 - **CMake always builds with `-DCMAKE_BUILD_TYPE=MinSizeRel`** regardless of the `<build_type>` argument. `<build_type>` only controls the `DEBUG_MODE` macro and the dist filename.
@@ -120,10 +121,10 @@ Build flow (orchestrated by `build.sh`):
 | Test card's `F3` says `PACK FAILED` | No `/doom/E1M1.whx` on the card, or it is larger than the 780 KB window. Build packs with `tools/levelpack.py` (see `tools/whd_gen/README.md`). |
 
 ### CI / release
-- **Every push to `main` is a release** (`.github/workflows/release.yml`): `make`, which builds all three games, with the `APP_UUID_KEY`, `HEXEN_APP_UUID_KEY` and `HERETIC_APP_UUID_KEY` secrets, then `make packs` for each; a tag named from `version-doom.txt` (left alone if it already exists; the others' versions are not tagged), the `latest` tag moved to the commit, and each game's UF2 + JSON and level packs (`mddoom-level-packs.zip`, `mdhexen-level-packs.zip`, `mdheretic-level-packs.zip`) replaced on the `latest` GitHub Release. Any secret missing, or any game failing to build, stops it before anything is published. It can also be run by hand, from `main` only.
+- **Every push to `main` is a release** (`.github/workflows/release.yml`): `make`, which builds all but MD/Strife, with the `APP_UUID_KEY`, `HEXEN_APP_UUID_KEY` and `HERETIC_APP_UUID_KEY` secrets, then `make packs` for each; a tag named from `version-doom.txt` (left alone if it already exists; the others' versions are not tagged), the `latest` tag moved to the commit, and each game's UF2 + JSON and level packs (`mddoom-level-packs.zip`, `mdhexen-level-packs.zip`, `mdheretic-level-packs.zip`) replaced on the `latest` GitHub Release. Any secret missing, or any game failing to build, stops it before anything is published. It can also be run by hand, from `main` only.
 - **`make packs` (`tools/build_data.sh`) builds the SD card data**: the level packs and the music, zipped under `doom/` as `dist/doom/mddoom-level-packs.zip`. It fetches its inputs into `build/data`, pinned: the shareware `DOOM1.WAD` from `ataritt-doom`'s `latest` release, by its SHA-256, and rp2040-doom at a commit for `whd_gen` (a pointer, not a submodule: `rp/build.sh` initialises every submodule on every firmware build). The budget is `PACK_FLASH`'s length in `memmap_rp.ld`, and `levelpack.py` exits non-zero if a pack is over it or `whd_gen` fails. The packs are byte-identical between runs and between x86-64 and Arm Linux, but not between Linux and macOS (libstdc++ and libc++ break ties differently; the sizes agree to a few bytes, and in Hatari every map loads with the same zone left and the same picture); a release built by CI is therefore not byte-for-byte the one built by hand on a Mac before it. Run it after building the game, which empties its folder. `DOOM1_WAD=path` uses a WAD you have, if it is that one. With `HEXEN=1` it makes `dist/hexen/mdhexen-level-packs.zip`, under `hexen/`, from the Hexen demo's `HEXEN.WAD` (`HEXEN_WAD=path`), out of id's `hexndemo.zip` from the first idgames mirror that has it.
-- `.github/workflows/pr.yml` builds pull requests to `main`, all three games' firmware and data, and publishes nothing.
-- Both skip a change that touches nothing but documentation (`**.md`) or the EmuMD build (`emu/**`, which includes the submodule, `mdfw.ini`, `hexen.ini` and `heretic.ini`); the two `paths-ignore` lists must match. Run the release by hand to publish one of those anyway. The `Makefile` is not on the list, as the release builds with it, which is why `make emu` lives in `emu/emu.mk`.
+- `.github/workflows/pr.yml` builds pull requests to `main`, the released games' firmware and data, and publishes nothing.
+- Both skip a change that touches nothing but documentation (`**.md`) or the EmuMD build (`emu/**`, which includes the submodule, `mdfw.ini`, `hexen.ini`, `heretic.ini` and `strife.ini`); the two `paths-ignore` lists must match. Run the release by hand to publish one of those anyway. The `Makefile` is not on the list, as the release builds with it, which is why `make emu` lives in `emu/emu.mk`.
 - `make tag` tags HEAD with the contents of `version-doom.txt` and pushes the tag.
 
 ### Tests
@@ -248,7 +249,7 @@ The RP2040's 2 MB flash is sliced into named regions, and code is responsible fo
 | Region | Origin | Length | Purpose |
 | --- | --- | --- | --- |
 | `FLASH` | `0x10000000` | 372 K | App code (~342 K release / ~379 K debug at v0.2.2 -- debug has ~2 K left; trim its printf chatter before moving the pack boundary) |
-| `PACK_FLASH` | `0x1005D000` | 780 K | The current level's asset pack, programmed from SD (see below). MD/Hexen's and MD/Heretic's builds move this boundary up by 64 K (`__raven_code`): 436 K of code and 716 K at `0x1006D000`, repeated in `emu/shim/constants.h` |
+| `PACK_FLASH` | `0x1005D000` | 780 K | The current level's asset pack, programmed from SD (see below). MD/Hexen's, MD/Heretic's and MD/Strife's builds move this boundary up by 64 K (`__raven_code`): 436 K of code and 716 K at `0x1006D000`, repeated in `emu/shim/constants.h` |
 | `BOOSTER_APP_FLASH` | `0x10120000` | 768 K | Reserved for the Booster app (do not write from this app) |
 | `CONFIG_FLASH` | `0x101E0000` | 120 K | 30 sectors of per-app config |
 | `GLOBAL_LOOKUP_FLASH` | `0x101FE000` | 4 K | UUID → config-sector lookup |
@@ -1035,7 +1036,7 @@ file; the README lists what differs from the PC.
 `HERETIC=1` builds Heretic, whose shareware episode is the third app, in the
 same way: `uuid-heretic.txt`, `desc/app-heretic.json`, folder `/heretic`,
 `heretic.ini`, `version-heretic.txt`. In C and assembly `HERETIC`
-is 0 or 1 as `HEXEN` is, and `RAVEN` is 1 for either.
+is 0 or 1 as `HEXEN` is, and `RAVEN` is 1 for either (and for MD/Strife).
 
 - **The game** is `rp/src/doom/heretic/`, from Chocolate Doom's `src/heretic`,
   and `rp/src/doom/raven/`, which both Raven games are built from: tics, saves,
@@ -1043,8 +1044,8 @@ is 0 or 1 as `HEXEN` is, and `RAVEN` is 1 for either.
   Raven left the same. There, `#include "game.h"` picks the game's own header.
   Heretic's `P_*` files are its own, on Hexen's packed structures.
 - **Packs** are made by `tools/hereticpack.py`: `E1M1.WHX` to `E1M9.WHX` and
-  `TITLE.WHX`, in MD/Hexen's format. `tools/ravenpack.py` has what the two pack
-  tools share. Heretic's animations, terrain, switches, ambient sounds and what
+  `TITLE.WHX`, in MD/Hexen's format. `tools/ravenpack.py` has what the pack tools
+  share. Heretic's animations, terrain, switches, ambient sounds and what
   a monster drops come from its C source, which the tool reads, so a pack goes
   with the source it was made from. All of them fit without merging colours.
 - **Saves** are one file for each slot, `HER<slot>.HXS`, as Heretic never goes
@@ -1057,6 +1058,39 @@ is 0 or 1 as `HEXEN` is, and `RAVEN` is 1 for either.
   last; do it again after changing play code.
 - **Not done**: episodes 2 and 3 (their code is there, but their endings are
   not) and demos.
+
+## MD/Strife
+
+`STRIFE=1` builds Strife, from the game's demo, in the same way:
+`uuid-strife.txt`, `desc/app-strife.json`, folder `/strife`, `strife.ini`,
+`version-strife.txt`. Plain `make`, and so the release, leaves it out. In C and
+assembly `STRIFE` is 0 or 1 as `HEXEN` is; `RAVEN` is 1 for it too, though the
+game is Rogue's, as it is built from the same `rp/src/doom/raven/`.
+
+- **The game** is `rp/src/doom/strife/`, from Chocolate Doom's `src/strife`,
+  its `P_*` files and status bar on Hexen's packed structures. Chocolate Strife
+  does not play the demo, so there is no original to compare it with: the
+  demo's conversations are in an older form (ZDoom's `FTeaserSpeech`).
+- **Packs** are made by `tools/strifepack.py`: `MAP32.WHX` to `MAP34.WHX` and
+  `TITLE.WHX`, and it turns the conversations and what they give and take into
+  the full game's. The animations, floors, switches and drops come from the C
+  source, as Heretic's do: tables that are only there for the tool are under
+  `#if 0`. MAP33, the town, is the one that is tight: it loses frames
+  (`TOWN_FRAMES`) and has its colours merged.
+- **Two pictures of one name**: `whd_gen` keeps one lump of a name, and in Strife
+  three of the weapons shown over the view are frames that also lie on the
+  floor, so `strifepack.py` has those under another (`V_`).
+- **Conversations** (`p_dialog.cpp`) are read from the pack as they are needed.
+  The pictures behind three of them are `M_*.PIC` on the SD card, raw, and are
+  read straight to the screen, once: the view and the bar are not drawn while
+  one is up (`P_DialogPictureUp`), and what the cursor covers is put back.
+  Voices are in `SOUNDS.DAT` after the effects.
+- **Keys** are Strife's own (`M_BindStrifeControls`), as its help pages have them.
+- **Saves** are `STR<slot>.HXS` and one `STR<slot><map>.HXS` for each map
+  visited, like Hexen's.
+- **RAM**: MAP33 on the hardest skill takes about 49 KB of the zone, less than
+  Hexen's MAP02.
+- **Not done**: the full game, demos and the fades between pages.
 
 ## Editing guardrails
 

@@ -43,12 +43,13 @@ DEBUG_MODE = 1
 # an STE without a plain ST. Override on the make command line (build.sh
 # passes FORCE_NO_DMA through).
 FORCE_NO_DMA ?= 0
-# HEXEN=1 builds it for MD/Hexen, and HERETIC=1 for MD/Heretic: only the
-# names differ. build.sh passes these through too.
+# HEXEN=1 builds it for MD/Hexen, HERETIC=1 for MD/Heretic and STRIFE=1 for
+# MD/Strife: only the names differ. build.sh passes these through too.
 HEXEN ?= 0
 HERETIC ?= 0
-GAME = $(if $(filter 1,$(HEXEN)),MD/Hexen,$(if $(filter 1,$(HERETIC)),MD/Heretic,MD/DOOM))
-VASMFLAGS=-Faout -quiet -x -m68000 -spaces -showopt -devpac -D_DEBUG=$(DEBUG_MODE) -DFORCE_NO_DMA=$(FORCE_NO_DMA) -DHEXEN=$(HEXEN) -DHERETIC=$(HERETIC) -DGEMDOS_DATE=$(GEMDOS_DATE_FORMATTED) -DGEMDOS_TIME=$(GEMDOS_TIME_FORMATTED) -DVERSION_MAJOR=\"$(VERSION_MAJOR)\" -DVERSION_MINOR=\"$(VERSION_MINOR)\" -DVERSION_PATCH=\"$(VERSION_PATCH)\"
+STRIFE ?= 0
+GAME = $(if $(filter 1,$(HEXEN)),MD/Hexen,$(if $(filter 1,$(HERETIC)),MD/Heretic,$(if $(filter 1,$(STRIFE)),MD/Strife,MD/DOOM)))
+VASMFLAGS=-Faout -quiet -x -m68000 -spaces -showopt -devpac -D_DEBUG=$(DEBUG_MODE) -DFORCE_NO_DMA=$(FORCE_NO_DMA) -DHEXEN=$(HEXEN) -DHERETIC=$(HERETIC) -DSTRIFE=$(STRIFE) -DGEMDOS_DATE=$(GEMDOS_DATE_FORMATTED) -DGEMDOS_TIME=$(GEMDOS_TIME_FORMATTED) -DVERSION_MAJOR=\"$(VERSION_MAJOR)\" -DVERSION_MINOR=\"$(VERSION_MINOR)\" -DVERSION_PATCH=\"$(VERSION_PATCH)\"
 VASM = vasm
 VLINK =  vlink
 LINKER_SCRIPT = $(SOURCES_DIR)/userfw.ld

@@ -45,8 +45,14 @@ thinker_t thinkercap;           // The head and tail of the thinker list
 
 // MD/Hexen: what think8_t is a number of. NULL is first.
 const think_t hx_thinkers[] = {
-    NULL, P_MobjThinker, P_BlasterMobjThinker,
-#if HERETIC
+    NULL, P_MobjThinker,
+#if !STRIFE
+    P_BlasterMobjThinker,
+#endif
+#if STRIFE
+    T_MoveCeiling, T_VerticalDoor, T_MoveFloor, T_PlatRaise,
+    T_LightFlash, T_StrobeFlash, T_Glow, T_FireFlicker
+#elif HERETIC
     T_MoveCeiling, T_VerticalDoor, T_MoveFloor, T_PlatRaise,
     T_LightFlash, T_StrobeFlash, T_Glow
 #else
@@ -89,6 +95,11 @@ void P_Ticker(void)
     {
         return;
     }
+#if STRIFE
+    // not while someone is talked to, unless the level has just begun
+    if (menupause && players[0].viewz != 1)
+        return;
+#endif
     for (i = 0; i < MAXPLAYERS; i++)
     {
         if (playeringame[i])
@@ -100,7 +111,7 @@ void P_Ticker(void)
     P_UpdateSpecials();
 #if HERETIC
     P_AmbientSound();
-#else
+#elif HEXEN
     P_AnimateSurfaces();
 #endif
     leveltime++;

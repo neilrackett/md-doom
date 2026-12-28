@@ -421,6 +421,17 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
 #pragma GCC pop_options
 #endif
 
+#if RAVEN
+/* Draws what is in the list so far, so that what does not go through it can
+ * go over that. */
+void V_FlushPatches(void) {
+    vpatch_clip_top = 0;
+    vpatch_clip_bottom = SCREENHEIGHT;
+    V_DrawPatchList(vpatchlist);
+    vpatchlist[0].header.size = 1;
+}
+#endif
+
 void V_DrawPatch(int x, int y, vpatch_handle_large_t patch) {
     V_DrawPatchN(x, y, patch, 0);
 }
@@ -493,12 +504,7 @@ void V_DrawPatchN(int x, int y, vpatch_handle_large_t patch_handle, int repeat) 
     assert(vpatchlist);
 #if RAVEN
     /* MD/Hexen: a page of text is more than the list holds */
-    if (vpatchlist[0].header.size == vpatchlist[0].header.max) {
-        vpatch_clip_top = 0;
-        vpatch_clip_bottom = SCREENHEIGHT;
-        V_DrawPatchList(vpatchlist);
-        vpatchlist[0].header.size = 1;
-    }
+    if (vpatchlist[0].header.size == vpatchlist[0].header.max) V_FlushPatches();
 #endif
     /* MD/DOOM: < where upstream has <=, which let one entry past the end */
     if (vpatchlist[0].header.size < vpatchlist[0].header.max) {

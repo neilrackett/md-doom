@@ -35,6 +35,14 @@ extern "C" {
 
 #define VERSION 1 /* more whenever what is in the files changes */
 
+#if HEXEN
+#define SAVE_PREFIX "HEX"
+#elif STRIFE
+#define SAVE_PREFIX "STR"
+#else
+#define SAVE_PREFIX "HER"
+#endif
+
 #define BASE_SLOT 6
 #define REBORN_SLOT 7 /* for starting again after dying */
 #define HEADER (-1)   /* the slot's own file, in place of a map */
@@ -78,7 +86,7 @@ struct maphead_t {
 static const char *Path(int slot, int map) {
   char num[4] = "";
   if (map != HEADER) snprintf(num, sizeof(num), "%02d", map);
-  snprintf(sv->path, sizeof(sv->path), "%s/%s%d%s.HXS", I_HX_Folder(), HEXEN ? "HEX" : "HER", slot, num);
+  snprintf(sv->path, sizeof(sv->path), "%s/%s%d%s.HXS", I_HX_Folder(), SAVE_PREFIX, slot, num);
   return sv->path;
 }
 
@@ -123,7 +131,7 @@ static bool CloseWritten(int slot, int map) {
   return s_ok;
 }
 
-#if HEXEN
+#if !HERETIC /* a file for each map that has been left */
 static bool CopyFile(int slot, int map, int to) {
   UINT got, put;
   if (!OpenRead(slot, map)) return false;
@@ -147,7 +155,7 @@ static bool EachFile(int slot, int to) {
   while (ok && f_readdir(&sv->dir, &sv->info) == FR_OK && sv->info.fname[0]) {
     const char *name = sv->info.fname;
     int map = HEADER;
-    if (strncasecmp(name, "HEX", 3) != 0 || name[3] != '0' + slot) continue;
+    if (strncasecmp(name, SAVE_PREFIX, 3) != 0 || name[3] != '0' + slot) continue;
     name += 4;
     if (isdigit((uint8_t)name[0]) && isdigit((uint8_t)name[1])) {
       map = (name[0] - '0') * 10 + name[1] - '0';
@@ -174,10 +182,13 @@ static const struct {
     {T_PlatRaise, sizeof(plat_t), MOVES_SECTOR},
     {T_MoveCeiling, sizeof(ceiling_t), MOVES_SECTOR},
     {T_VerticalDoor, sizeof(vldoor_t), MOVES_SECTOR},
-#if HERETIC
+#if !HEXEN
     {T_LightFlash, sizeof(lightflash_t), ON_SECTOR},
     {T_StrobeFlash, sizeof(strobe_t), ON_SECTOR},
     {T_Glow, sizeof(glow_t), ON_SECTOR},
+#if STRIFE
+    {T_FireFlicker, sizeof(fireflicker_t), ON_SECTOR},
+#endif
 #else
     {T_BuildPillar, sizeof(pillar_t), MOVES_SECTOR},
     {T_FloorWaggle, sizeof(floorWaggle_t), MOVES_SECTOR},
@@ -200,10 +211,13 @@ SAME_START(floormove_t);
 SAME_START(plat_t);
 SAME_START(ceiling_t);
 SAME_START(vldoor_t);
-#if HERETIC
+#if !HEXEN
 SAME_START(lightflash_t);
 SAME_START(strobe_t);
 SAME_START(glow_t);
+#if STRIFE
+SAME_START(fireflicker_t);
+#endif
 #else
 SAME_START(pillar_t);
 SAME_START(floorWaggle_t);
@@ -214,7 +228,7 @@ static_assert(offsetof(polydoor_t, polyobj) == offsetof(polyevent_t, polyobj), "
 
 static int ThinkerType(const thinker_t *thinker) {
   think_t function = thinker->function;
-#if HERETIC /* its lifts and crushers can be stopped, to go on later */
+#if !HEXEN /* lifts and crushers can be stopped, to go on later */
   for (const plat_t *const plat : activeplats) {
     if (plat && thinker == &plat->thinker) function = T_PlatRaise;
   }
@@ -230,7 +244,11 @@ static int ThinkerType(const thinker_t *thinker) {
 
 static mobj_t *AsMobj(thinker_t *thinker) {
   const think_t function = thinker->function;
+#if STRIFE
+  return function == P_MobjThinker ? (mobj_t *)thinker : NULL;
+#else
   return function == P_MobjThinker || function == P_BlasterMobjThinker ? (mobj_t *)thinker : NULL;
+#endif
 }
 
 /* What Layout() does not cover: raise VERSION when changing one of these. */
@@ -282,6 +300,9 @@ static unsigned MobjNum(const mobj_t *mobj) {
  * what it is. */
 template <typename F>
 static void EachPointer(mobj_t *mobj, F f) {
+#if STRIFE
+  f(mobj->tracer);
+#else
   switch (mobj->type) {
 #if HERETIC
     case MT_MUMMYFX1:
@@ -317,6 +338,7 @@ static void EachPointer(mobj_t *mobj, F f) {
     default:
       break;
   }
+#endif
   f(mobj->target);
 }
 
@@ -568,9 +590,11 @@ static bool ReadMap(void) {
   return true;
 }
 
-#if HEXEN
+#if !HERETIC
 static bool SaveMap(bool withplayer) {
+#if HEXEN
   P_EndLightning();
+#endif
   OpenWrite(BASE_SLOT, gamemap);
   WriteMap(withplayer);
   return CloseWritten(BASE_SLOT, gamemap);
@@ -605,6 +629,8 @@ static void WritePlayer(void) {
   copy->mo = copy->attacker = NULL;
 #if HEXEN
   copy->poisoner = NULL;
+#elif STRIFE
+  copy->message = NULL;
 #else
   copy->rain1 = copy->rain2 = NULL;
   copy->message = NULL;
@@ -649,12 +675,14 @@ static void FillHeader(header_t *head, const char *description) {
   head->episode = (uint8_t)gameepisode;
 }
 
+#if !STRIFE
 /* After loading */
 static void ResetInventory(void) {
   inv_ptr = 0;
   curpos = 0;
   players[0].readyArtifact = players[0].inventory[0].type;
 }
+#endif
 
 #if HERETIC
 
@@ -696,11 +724,17 @@ boolean SV_SaveGame(int slot, const char *description) {
   header_t head;
 
   FillHeader(&head, description);
+#if HEXEN
   head.pclass = (uint8_t)PlayerClass[0];
+#endif
   OpenWrite(BASE_SLOT, HEADER);
   Write(&head, sizeof(head));
+#if HEXEN
   Write(WorldVars, sizeof(WorldVars));
   Write(ACSStore, sizeof(ACSStore));
+#else
+  Write(&mission_log, sizeof(mission_log));
+#endif
   WritePlayer();
   if (!CloseWritten(BASE_SLOT, HEADER) || !SaveMap(true)) return false;
 
@@ -722,34 +756,50 @@ void SV_LoadGame(int slot) {
   gameepisode = 1;
   gamemap = head.map;
   gameskill = (skill_t)head.skill;
+#if HEXEN
   PlayerClass[0] = head.pclass;
+#endif
   players[0].playerstate = PST_REBORN;
   const bool saved = LoadMap();
 
   if (ReadHeader(BASE_SLOT, &head)) {
+#if HEXEN
     Read(WorldVars, sizeof(WorldVars));
     Read(ACSStore, sizeof(ACSStore));
+#else
+    int log = 0;
+    Read(&log, sizeof(log));
+    P_SetObjective(log);
+#endif
     ReadPlayer();
     f_close(&sv->file);
   }
   if (!s_ok) I_Error("Can't read %s", Path(BASE_SLOT, HEADER));
   if (!saved) players[0].mo->health = players[0].health;
+#if HEXEN
   ResetInventory();
   P_InitSlideLine();
+#endif
 }
 
-/* To another map, leaving this one as it is if it is in the same hub. */
+/* To another map, leaving this one as it is if it is in the same hub, as all
+ * of Strife is. */
 void SV_MapTeleport(int map, int position) {
   player_t *const player = &players[0];
 
-  if (P_GetMapCluster(gamemap) == P_GetMapCluster(map))
-    SaveMap(false);
-  else
+#if HEXEN
+  if (P_GetMapCluster(gamemap) != P_GetMapCluster(map))
     EachFile(BASE_SLOT, DELETE);
+  else
+#endif
+    SaveMap(false);
 
   gamemap = map;
   if (!LoadMap()) P_RemoveMobj(player->mo);
-  player->attacker = player->poisoner = NULL;
+  player->attacker = NULL;
+#if HEXEN
+  player->poisoner = NULL;
+#endif
   P_SpawnPlayer(playerstarts[position] ? playerstarts[position] : playerstarts[0]);
 
   /* What was after the player still is */
@@ -758,18 +808,26 @@ void SV_MapTeleport(int map, int position) {
       EachPointer(mobj, [&](sptr<mobj_t> &p) {
         if (Num(p) == PLAYER_NUM) p = player->mo;
       });
-    } else if (t->function == T_InterpretACS && ((acs_t *)t)->activator == AsPointer<mobj_t>(PLAYER_NUM)) {
+    }
+#if HEXEN
+    else if (t->function == T_InterpretACS && ((acs_t *)t)->activator == AsPointer<mobj_t>(PLAYER_NUM)) {
       ((acs_t *)t)->activator = player->mo;
     }
+#endif
   }
 
+#if HEXEN
   P_TeleportMove(player->mo, player->mo->x, player->mo->y); /* death to all it lands on */
   P_CheckACSStore(); /* scripts that have been waiting for this map */
   SV_SaveGame(REBORN_SLOT, "TEMP GAME");
+#endif
 }
 
 void SV_InitBaseSlot(void) { EachFile(BASE_SLOT, DELETE); }
 
+int SV_GetRebornSlot(void) { return REBORN_SLOT; }
+
+#if HEXEN
 void SV_ClearRebornSlot(void) { EachFile(REBORN_SLOT, DELETE); }
 
 void SV_UpdateRebornSlot(void) {
@@ -777,11 +835,10 @@ void SV_UpdateRebornSlot(void) {
   EachFile(BASE_SLOT, REBORN_SLOT);
 }
 
-int SV_GetRebornSlot(void) { return REBORN_SLOT; }
-
 boolean SV_RebornSlotAvailable(void) {
   char text[HXS_DESCRIPTION_LENGTH];
   return SV_SlotText(REBORN_SLOT, text, sizeof(text));
 }
 
+#endif
 #endif

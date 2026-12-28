@@ -43,6 +43,9 @@ static boolean MusicPaused;
 
 int snd_MaxVolume = 10;                // maximum volume for sound
 int snd_MusicVolume = 10;              // maximum volume for music
+#if STRIFE
+int snd_VoiceVolume = 15;              // maximum volume for voices
+#endif
 
 //==========================================================================
 //
@@ -145,6 +148,9 @@ static int Distance(const mobj_t *origin, const mobj_t *listener)
 // The lump SNDCURVE, every 45th byte
 static int Loudness(int dist, int volume)
 {
+#if STRIFE
+    const int here = dist < 200 ? 127 : (MAX_SND_DIST - dist) * 127 / (MAX_SND_DIST - 200);
+#else
     static const uint8_t curve[(MAX_SND_DIST + 44) / 45 + 1] = {
 #if HEXEN
         127, 109, 101, 95, 90, 85, 81, 77, 74, 71, 68, 65, 62, 59, 57, 54, 52,
@@ -158,13 +164,19 @@ static int Loudness(int dist, int volume)
     };
     const int i = dist / 45;
     const int here = curve[i] - (curve[i] - curve[i + 1]) * (dist % 45) / 45;
+#endif
 
     return (here * (snd_MaxVolume * 8) * volume) >> 14;
 }
 
 static int Priority(int sound_id, int dist)
 {
-    return (S_sfx[sound_id] >> 1) * (PRIORITY_MAX_ADJUST - (dist / DIST_ADJUST));
+#if STRIFE                      // whose go the other way; a voice goes before all
+    const int importance = sound_id < NUMSFX ? 256 - S_sfx[sound_id] : 1024;
+#else
+    const int importance = S_sfx[sound_id] >> 1;
+#endif
+    return importance * (PRIORITY_MAX_ADJUST - (dist / DIST_ADJUST));
 }
 
 //==========================================================================
@@ -184,6 +196,7 @@ void S_StartSoundAtVolume(mobj_t * origin, int sound_id, int volume)
     // On the title screen the player has no object yet: anything will do
     // for the sounds of the menu.
     const mobj_t *listener = players[displayplayer].mo;
+    const bool fromsomewhere = origin != NULL;
     fixed_t x, y;
     int i;
 
@@ -200,11 +213,13 @@ void S_StartSoundAtVolume(mobj_t * origin, int sound_id, int volume)
     const int priority = Priority(sound_id, dist);
 
     // only allow monsters one sound; the player and the scenery have more
+    // (Strife: as Doom has it, one each for whatever makes them)
     i = NUM_SOUND_CHANNELS;
-    if (origin != listener && !FixedOrigin(origin, &x, &y))
+    if (STRIFE ? fromsomewhere : origin != listener && !FixedOrigin(origin, &x, &y))
     {
         for (i = 0; i < NUM_SOUND_CHANNELS; i++)
-            if (Channel[i].mo == origin)
+            if (Channel[i].mo == origin
+                && (!STRIFE || Channel[i].sound_id < NUMSFX))
                 break;
     }
     if (i == NUM_SOUND_CHANNELS)
@@ -230,7 +245,7 @@ void S_StartSoundAtVolume(mobj_t * origin, int sound_id, int volume)
     }
 
     int pitch = NORM_PITCH;
-    if (S_sfx[sound_id] & 1)
+    if (!STRIFE && (S_sfx[sound_id] & 1))
     {
         pitch += M_Random() & 7;
         pitch -= M_Random() & 7;
@@ -289,6 +304,13 @@ void S_UpdateSounds(mobj_t * listener)
             StopChannel(i);
             continue;
         }
+#if STRIFE
+        if (Channel[i].sound_id >= NUMSFX)
+        {
+            I_HX_SetSoundVolume(i, snd_VoiceVolume * 8);
+            continue;
+        }
+#endif
         I_HX_SetSoundVolume(i, Loudness(dist, Channel[i].volume));
         Channel[i].priority = Priority(Channel[i].sound_id, dist);
     }
@@ -301,6 +323,40 @@ boolean S_GetSoundPlayingInfo(mobj_t * mobj, int sound_id)
             return I_HX_SoundIsPlaying(i);
     return false;
 }
+
+#if STRIFE
+//==========================================================================
+//
+// S_StartVoice
+//
+// I_StartVoice: somebody speaks, by the number of the sound, or if it is 0
+// stops doing so. There is only ever one voice.
+//
+//==========================================================================
+
+void S_StartVoice(int sound_id)
+{
+    int chan = 0;
+
+    for (int i = 0; i < NUM_SOUND_CHANNELS; i++)
+        if (Channel[i].mo && Channel[i].sound_id >= NUMSFX)
+            StopChannel(i);
+    if (!sound_id || !snd_VoiceVolume)
+        return;
+    for (int i = 0; i < NUM_SOUND_CHANNELS && Channel[chan].mo; i++)
+        if (!Channel[i].mo || Channel[i].priority < Channel[chan].priority)
+            chan = i;
+    if (!I_HX_StartSound(chan, sound_id, snd_VoiceVolume * 8, NORM_PITCH))
+    {
+        Channel[chan].mo = NULL;
+        return;
+    }
+    Channel[chan].mo = players[0].mo ? players[0].mo : (const mobj_t *) players;
+    Channel[chan].sound_id = sound_id;
+    Channel[chan].priority = Priority(sound_id, 0);
+    Channel[chan].volume = 127;
+}
+#endif
 
 //==========================================================================
 //

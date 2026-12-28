@@ -737,13 +737,15 @@ enum {
     NUM_SPECIAL_FLATS
 };
 #if RAVEN
-/* MD/Hexen, MD/Heretic: the pictures tools/ravenpack.py puts in every pack */
+/* MD/Hexen, MD/Heretic, MD/Strife: the pictures tools/ravenpack.py puts in every pack */
 enum {
 #define HX_VPATCH(name, kind) VPATCH_##name,
 #define HX_VPATCHES(name, first, last, digits, kind) \
     VPATCH_##name, VPATCH_##name##_LAST = VPATCH_##name + (last) - (first),
 #if HERETIC
 #include "heretic/hx_vpatch.h"
+#elif STRIFE
+#include "strife/hx_vpatch.h"
 #else
 #include "hexen/hx_vpatch.h"
 #endif

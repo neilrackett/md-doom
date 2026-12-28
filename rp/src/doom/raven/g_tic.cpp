@@ -37,7 +37,7 @@
 gameaction_t gameaction;
 gamestate_t gamestate;
 skill_t gameskill;
-int gameepisode;
+int gameepisode = 1;
 int gamemap;
 
 boolean paused;
@@ -50,7 +50,7 @@ player_t players[MAXPLAYERS];
 int mouseSensitivity = 5;
 
 // How fast each of Hexen's classes is, the pig last. Heretic's one player is
-// what Hexen's cleric is.
+// what Hexen's cleric is, and so is Strife's.
 #if HEXEN
 #define SPEEDS(player) (player)->pclass
 static const int8_t MaxPlayerMove[NUMCLASSES] = { 0x3C, 0x32, 0x2D, 0x31 };
@@ -75,7 +75,10 @@ static const int8_t sidemove[1][2] = { {0x18, 0x28} };
 static const int16_t angleturn[3] = { 640, 1280, 320 }; // + slow turn
 
 boolean gamekeydown[NUMKEYS];
-static int turnheld, lookheld;  // for accelerative turning and looking
+static int turnheld;            // for accelerative turning
+#if !STRIFE
+static int lookheld;            // and looking
+#endif
 static boolean mousearray[MAX_MOUSE_BUTTONS + 1];
 #define mousebuttons (&mousearray[1])   // allow [-1]
 static int mousex, mousey;      // mouse values are used once
@@ -85,13 +88,16 @@ static int savegameslot;
 static char savedescription[32];
 static int GameLoadSlot;
 
+#if !STRIFE
 static int inventoryTics;
 boolean usearti = true;
+#endif
 
 extern "C" void I_MD_AddSticks(int *forward, int *side, short *turn);
 
 //=============================================================================
 
+#if !STRIFE
 // Artifacts with keys of their own
 static const struct
 {
@@ -114,10 +120,17 @@ static const struct
     {&key_arti_teleport, arti_teleport},
 #endif
 };
+#endif
 
 // The weapons, in the order that cycling goes through them
 #if HEXEN
 static const uint8_t weapon_order[] = {WP_FIRST, WP_SECOND, WP_THIRD, WP_FOURTH};
+#elif STRIFE
+static const uint8_t weapon_order[] = {
+    wp_fist, wp_poisonbow, wp_elecbow, wp_rifle, wp_missile, wp_wpgrenade,
+    wp_hegrenade, wp_flame, wp_torpedo, wp_mauler, wp_sigil
+};
+#define WP_NOCHANGE wp_nochange
 #else
 static const uint8_t weapon_order[] = {
     wp_staff, wp_gauntlets, wp_goldwand, wp_crossbow, wp_blaster, wp_skullrod,
@@ -130,6 +143,21 @@ static const uint8_t weapon_order[] = {
 static int limited(int move, int most)
 {
     return move > most ? most : move < -most ? -most : move;
+}
+
+static boolean WeaponSelectable(const player_t *plr, int weapon)
+{
+    if (!plr->weaponowned[weapon])
+        return false;
+#if STRIFE
+    // These must match the weapon-switching rules in P_PlayerThink()
+    const int ammo = weaponinfo[weapon].ammo;
+
+    return weaponinfo[weapon].availabledemo
+        && (ammo == am_noammo || plr->ammo[ammo] >= (weapon == wp_torpedo ? 30 : 1));
+#else
+    return true;
+#endif
 }
 
 static int NextWeapon(const player_t *plr)
@@ -145,11 +173,22 @@ static int NextWeapon(const player_t *plr)
     {
         i = (i + next_weapon + count) % count;
     }
-    while (i != start && !plr->weaponowned[weapon_order[i]]);
+    while (i != start && !WeaponSelectable(plr, weapon_order[i]));
 #if HERETIC
     // the staff's key goes from one of these to the other
     if (weapon_order[i] == wp_gauntlets)
         return wp_staff;
+#elif STRIFE
+    // and so do three of these, whose other kinds come last
+    switch (weapon_order[i])
+    {
+    case wp_poisonbow:
+        return wp_elecbow;
+    case wp_wpgrenade:
+        return wp_hegrenade;
+    case wp_torpedo:
+        return wp_mauler;
+    }
 #endif
     return weapon_order[i];
 }
@@ -167,8 +206,13 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
     player_t *const plr = &players[consoleplayer];
     const int pClass = SPEEDS(plr);
     const boolean strafe = gamekeydown[key_strafe] || mousebuttons[mousebstrafe];
+#if STRIFE // villsa [STRIFE] disable running if low on health
+    const int speed = gamekeydown[key_speed] && plr->health > 15 ? 1 : 0;
+#else
     const int speed = gamekeydown[key_speed] ? 1 : 0;
-    int forward = 0, side = 0, look = 0, flyheight = 0;
+    int look = 0, flyheight = 0;
+#endif
+    int forward = 0, side = 0;
 
     memset(cmd, 0, sizeof(*cmd));
 
@@ -179,11 +223,13 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
         turnheld = 0;
     const int turn = angleturn[turnheld < SLOWTURNTICS ? 2 : speed];
 
+#if !STRIFE
     if (gamekeydown[key_lookdown] || gamekeydown[key_lookup])
         lookheld++;
     else
         lookheld = 0;
     const int lspeed = lookheld < SLOWTURNTICS ? 1 : 2;
+#endif
 
     // let movement keys cancel each other out
     if (strafe)
@@ -218,6 +264,27 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
     I_MD_AddSticks(&forward, &side, &sticks);
     cmd->angleturn += sticks;
 
+#if STRIFE
+    // villsa [STRIFE] look up, down and center keys; running does the last
+    if (gamekeydown[key_lookup])
+        cmd->buttons2 |= BT2_LOOKUP;
+    if (gamekeydown[key_lookdown])
+        cmd->buttons2 |= BT2_LOOKDOWN;
+    if (gamekeydown[key_lookcenter] || gamekeydown[key_speed])
+        cmd->buttons2 |= BT2_CENTERVIEW;
+    if (gamekeydown[key_jump])
+        cmd->buttons2 |= BT2_JUMP;
+
+    // villsa [STRIFE] inventory use and drop keys, and use medkit
+    if (gamekeydown[key_invuse] && plr->numinventory > 0)
+        cmd->buttons2 |= BT2_INVUSE;
+    if (gamekeydown[key_invdrop] && plr->numinventory > 0)
+        cmd->buttons2 |= BT2_INVDROP;
+    if (gamekeydown[key_usehealth])
+        cmd->buttons2 |= BT2_HEALTH;
+    if (cmd->buttons2 & (BT2_INVUSE | BT2_INVDROP))
+        cmd->inventory = plr->inventorycursor + 1;
+#else
     // Look up/down/center keys
     if (gamekeydown[key_lookup])
         look = lspeed;
@@ -282,6 +349,7 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
         gamekeydown[key] = false;
         cmd->arti = arti;
     }
+#endif
 
     // buttons
     if (gamekeydown[key_fire] || mousebuttons[mousebfire])
@@ -292,7 +360,11 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
     // Weapon cycling. Switch to previous or next weapon.
     // (Disabled when player is a pig or a chicken).
     int weapon = -1;
+#if STRIFE
+    if (next_weapon && gamestate == GS_LEVEL)
+#else
     if (next_weapon && gamestate == GS_LEVEL && !plr->morphTics)
+#endif
     {
         weapon = NextWeapon(plr);
     }
@@ -300,8 +372,11 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
     {
         const key_type_t keys[] = {
             key_weapon1, key_weapon2, key_weapon3, key_weapon4,
-#if HERETIC
-            key_weapon5, key_weapon6, key_weapon7
+#if !HEXEN
+            key_weapon5, key_weapon6, key_weapon7,
+#endif
+#if STRIFE
+            key_weapon8
 #endif
         };
         for (int i = 0; i < (int) arrlen(keys) && weapon < 0; i++)
@@ -323,6 +398,7 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
 #endif
     cmd->forwardmove = forward;
     cmd->sidemove = side;
+#if !STRIFE
     if (plr->playerstate == PST_LIVE)
     {
         if (look < 0)
@@ -332,6 +408,7 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
     if (flyheight < 0)
         flyheight += 16;
     cmd->lookfly |= flyheight << 4;
+#endif
 
     // special buttons
     if (sendpause)
@@ -362,6 +439,7 @@ void G_ClearInput(void)
     sendpause = sendsave = paused = false;
 }
 
+#if !STRIFE
 //==========================================================================
 //
 // Inventory
@@ -420,6 +498,7 @@ static boolean InventoryMoveRight()
     }
     return true;
 }
+#endif
 
 //==========================================================================
 //
@@ -431,6 +510,7 @@ static boolean InventoryMoveRight()
 
 boolean G_Responder(event_t * ev)
 {
+#if !STRIFE
     player_t *const plr = &players[consoleplayer];
 
     if (ev->type == ev_keyup && ev->data1 == key_useartifact)
@@ -439,6 +519,7 @@ boolean G_Responder(event_t * ev)
             plr->readyArtifact = plr->inventory[inv_ptr].type;
         usearti = true;
     }
+#endif
 
     if (gamestate == GS_LEVEL && (SB_Responder(ev) || AM_Responder(ev)))
         return true;            // Status bar or automap ate the event
@@ -450,11 +531,14 @@ boolean G_Responder(event_t * ev)
                 next_weapon = -1;
             else if (ev->data1 == key_nextweapon)
                 next_weapon = 1;
+#if !STRIFE
             if (ev->data1 == key_invleft)
                 InventoryMoveLeft();
             else if (ev->data1 == key_invright)
                 InventoryMoveRight();
-            else if (ev->data1 == key_pause && !MenuActive)
+            else
+#endif
+            if (ev->data1 == key_pause && !MenuActive)
                 sendpause = true;
             else if (ev->data1 < NUMKEYS)
                 gamekeydown[ev->data1] = true;
@@ -540,6 +624,7 @@ void G_Ticker(void)
                 break;
         }
     }
+#if !STRIFE
     // turn inventory off after a certain amount of time
     if (inventory && !(--inventoryTics))
     {
@@ -547,18 +632,24 @@ void G_Ticker(void)
         inventory = false;
         cmd->arti = 0;
     }
+#endif
 
     // do main actions
     switch (gamestate)
     {
         case GS_LEVEL:
+#if STRIFE
+            P_DialogTicker();
+#endif
             P_Ticker();
             SB_Ticker();
             AM_Ticker();
             break;
+#if !STRIFE
         case GS_INTERMISSION:
             IN_Ticker();
             break;
+#endif
         case GS_FINALE:
             F_Ticker();
             break;
@@ -588,6 +679,8 @@ void G_DoLoadLevel(void)
 #if HEXEN
     SN_StopAllSequences();
     M_snprintf(pack, sizeof(pack), "MAP%02d%c", gamemap, "FCM"[PlayerClass[0]]);
+#elif STRIFE
+    M_snprintf(pack, sizeof(pack), "MAP%02d", gamemap);
 #else
     M_snprintf(pack, sizeof(pack), "E%dM%d", gameepisode, gamemap);
 #endif

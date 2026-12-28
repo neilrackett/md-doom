@@ -118,10 +118,12 @@ add_subdirectory(settings)
 # Tell CMake where to find other source code
 add_subdirectory(${FATFS_SDK_PATH}/src build)
   
-# Which game: MD/DOOM, or with HEXEN=1 or HERETIC=1 in the environment
-# MD/Hexen or MD/Heretic. RAVEN is what those two have in common.
+# Which game: MD/DOOM, or with HEXEN=1, HERETIC=1 or STRIFE=1 in the
+# environment MD/Hexen, MD/Heretic or MD/Strife. RAVEN is what those three
+# have in common.
 set(HEXEN 0)
 set(HERETIC 0)
+set(STRIFE 0)
 set(RAVEN 0)
 set(GAME doom)
 if("$ENV{HEXEN}" STREQUAL "1")
@@ -132,6 +134,10 @@ elseif("$ENV{HERETIC}" STREQUAL "1")
     set(HERETIC 1)
     set(RAVEN 1)
     set(GAME heretic)
+elseif("$ENV{STRIFE}" STREQUAL "1")
+    set(STRIFE 1)
+    set(RAVEN 1)
+    set(GAME strife)
 endif()
 message("GAME: ${GAME}")
 
@@ -272,7 +278,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
         EMU8950_LINEAR_END_OF_NOTE_OPTIMIZATION=1 EMU8950_NO_PERCUSSION_MODE=1
         EMU8950_LINEAR=1
         # MD/DOOM
-        MDDOOM=1 HEXEN=${HEXEN} HERETIC=${HERETIC} RAVEN=${RAVEN}
+        MDDOOM=1 HEXEN=${HEXEN} HERETIC=${HERETIC} STRIFE=${STRIFE} RAVEN=${RAVEN}
         MDDOOM_TEST_CARD=0 MDDOOM_LEVEL_SELECT=0
         PICO_STACK_SIZE=0x1000 PICO_CORE1_STACK_SIZE=0x800)
 
