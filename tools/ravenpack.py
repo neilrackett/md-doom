@@ -114,13 +114,19 @@ class Game:
         # What sounds.cpp calls them: Hexen's SNDINFO maps those to lumps.
         self.sounds = rd('sounds.cpp')
         self.tags = re.findall(r'^\s*SOUND\("([^"]*)"', self.sounds, re.M)
-        # The form of the map's lumps: their order, and its flags.
-        hx_map = rd('../raven/hx_map.h')
+        self.map_form(rd('../raven/hx_map.h'))
+        self.functions({f: rd(f + '.cpp') for f in self.SOURCES})
+
+    def map_form(self, hx_map):
+        """The form of the map's lumps: their order, and its flags."""
         self.maplumps = [n for n in re.findall(r'^\s*HXL_(\w+),', hx_map, re.M) if n != 'LABEL']
         self.flags = {m[1]: int(m[2], 0) for m in re.finditer(r'^#define (LF_\w+|HXP_\w+)\s+(\w+)', hx_map, re.M)}
+
+    def functions(self, sources):
+        """The text of each source, and of each function in them."""
         self.funcs, self.text = {}, {}
-        for f in self.SOURCES:
-            t = re.sub(r'//.*', '', rd(f + '.cpp'))
+        for f, t in sources.items():
+            t = re.sub(r'//.*', '', t)
             f = os.path.basename(f)
             self.text[f] = t
             for m in re.finditer(r'^(?:static\s+)?(?:void|boolean|mobj_t \*|int)\s*\*?\s*(\w+)\s*\([^;{]*\)\s*\{(.*?)^\}',
@@ -209,6 +215,7 @@ class Level:
     only Hexen has."""
 
     SKY = 'F_SKY'           # the flat that is the sky
+    OPTIONS = 31            # which of a thing's flags the engine wants
     strings = ()            # of its scripts
     seqthings = ()          # which say what a sector sounds like
 
@@ -259,9 +266,8 @@ class Level:
                 F |= r
             elif kind == 'texture' and T & r:
                 T |= r
-        for a, b, _ in self.d.switches:
-            if a in T or b in T:
-                T |= {a, b}
+        # Its other side, but not every other switch that shares that side.
+        T |= {t for a, b, _ in self.d.switches if a in T or b in T for t in (a, b)}
         for t in [t for t in T if t not in self.d.textures]:
             fail(f'{self.name} uses the texture {t}, which is not in the WAD')
         return T, F
@@ -369,7 +375,7 @@ class Level:
         things = []
         for tid, x, y, z, angle, typ, opt, sp, *args in self.things:
             a = special_args.setdefault(bytes([sp] + args), len(special_args))
-            things.append(struct.pack('<hhhHBBBB', x, y, z, typ, (angle % 360) // 45, opt & 31,
+            things.append(struct.pack('<hhhHBBBB', x, y, z, typ, (angle % 360) // 45, opt & self.OPTIONS,
                                       u8(tid, 'thing id'), u8(a, 'thing special')))
         out['THINGS'] = b''.join(things)
         out['THINGARG'] = b''.join(special_args)
@@ -643,7 +649,7 @@ class Packer:
     GAME = DATA = LEVEL = None      # its classes
     CLASSES = ('',)                 # whose packs differ, by the letter in their names
     CROPS = {}                      # pictures that are part of another
-    THIN_FRAMES = {}                # sprites that lose some frames: those kept
+    THIN_FRAMES = {}                # sprites that lose some frames: those kept, or {frame: the one to show}
     TERRAIN = {}                    # the flats that are not plain floor
     FIXED = ('PACKINFO', 'ANIMS', 'SWITCHES', 'TERRAIN', 'SNDDIR', 'AUTOPAGE')
     SPLASHES = ()                   # full screen pictures
@@ -669,9 +675,12 @@ class Packer:
         d, g = self.d, self.g
         lumps = [d.snd.get(t.lower()) for t in g.tags]
         # Shareware Heretic's GFRAG has no header, so no game can play it.
-        have = sorted({l for l in lumps if l and l in self.wad and self.wad.lump(l)[:2] == b'\3\0'})
+        have = {l: resample_sfx(self.wad.lump(l), self.a.sfx_rate) for l in sorted({l for l in lumps if l})
+                if l in self.wad and self.wad.lump(l)[:2] == b'\3\0'}
+        # Nor is one of 48 samples or fewer played by any: Strife has a silent one.
+        have = {l: d for l, d in have.items() if struct.unpack('<I', d[4:8])[0] > 48}
         stem = os.path.join(self.a.outdir, 'SOUNDS')
-        write_wad([(l, resample_sfx(self.wad.lump(l), self.a.sfx_rate)) for l in have], stem + '.wad')
+        write_wad(list(have.items()), stem + '.wad')
         r = subprocess.run([self.a.whd_gen, '--sounds', stem + '.wad', stem + '.raw'], capture_output=True, text=True)
         if r.returncode:
             fail('sounds: whd_gen: ' + r.stderr[-300:])
@@ -748,7 +757,9 @@ class Packer:
             for f in sorted(want[spr]):
                 ch = chr(65 + f)
                 src = ch
-                if thin and ch not in thin:
+                if isinstance(thin, dict):
+                    src = thin.get(ch, ch)
+                elif thin and ch not in thin:
                     src = max((c for c in thin if c < ch), default=thin[0])
                 lump = next((n for n in d.sprites if n[:4] == spr and (n[4:6] in (src + '0', src + '1'))), None)
                 if lump is None:
@@ -808,10 +819,11 @@ class Packer:
             'SWITCHES': b''.join(struct.pack('<BBB', texnum[a], texnum[b], g.sfx.index(s)) for a, b, s in sw),
             'TERRAIN': bytes(self.TERRAIN.get(f, 0) for f in forder),
             'SNDDIR': self.snddir,
-            # The middle of the automap's parchment, for am_map.cpp to tile.
-            'AUTOPAGE': b''.join(self.wad.lump('AUTOPAGE')[y * 320 + 128:y * 320 + 192] for y in range(47, 111)),
             **self.extra_lumps(lev, texnum, flatnum),
         }
+        if 'AUTOPAGE' in self.FIXED:
+            # The middle of the automap's parchment, for am_map.cpp to tile.
+            made['AUTOPAGE'] = b''.join(self.wad.lump('AUTOPAGE')[y * 320 + 128:y * 320 + 192] for y in range(47, 111))
         lumps[base:base + len(self.FIXED)] = [(n, made[n]) for n in self.FIXED]
         return lumps, nm, missing
 
