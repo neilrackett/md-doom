@@ -67,8 +67,6 @@ What's different from the PC (Hexen needs a good deal more memory than Doom, so 
 
 MD/Strife is the one with people to talk to. Take jobs, buy ammunition and armour, choose what to say and join the Movement against the Order in the three levels of the demo of Strife: Quest for the Sigil, going back and forth between them, with the characters' voices, an inventory and saved games on your SD card.
 
-MD/Strife isn't on the releases page yet, so for now you'll need to [build it](#building) and its [level packs](#level-packs) yourself.
-
 What's different from the PC:
 
 - Monsters and things always face you
@@ -277,7 +275,7 @@ Sound: DMA refill or YM    ◄──$FA4100──  8-channel sfx + OPL2 music on
 Clone with `--recursive`, or run `git submodule update --init --recursive` before the first build.
 
 ```bash
-# Production builds (pico_w) of MD/DOOM, MD/Heretic and MD/Hexen
+# Production builds (pico_w) of all four games
 make
 
 # Just one of them

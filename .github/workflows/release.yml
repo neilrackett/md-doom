@@ -1,14 +1,15 @@
 name: Release
 
-# Rolling release of all three games, MD/DOOM, MD/Hexen and MD/Heretic: build
-# them with make, and their SD card data with make packs, tag the version, move the
-# lightweight "latest" tag to this commit, and replace the firmware and the
-# data on the existing "latest" release. The release's title and body are
-# left exactly as they are: gh release upload touches assets only.
+# Rolling release of all four games, MD/DOOM, MD/Hexen, MD/Heretic and
+# MD/Strife: build them with make, and their SD card data with make packs, tag
+# the version, move the lightweight "latest" tag to this commit, and replace
+# the firmware and the data on the existing "latest" release. The release's
+# title and body are left exactly as they are: gh release upload touches
+# assets only.
 #
-# The version that is tagged is MD/DOOM's (version-doom.txt). MD/Hexen and
-# MD/Heretic have their own (version-hexen.txt, version-heretic.txt), which
-# are not.
+# The version that is tagged is MD/DOOM's (version-doom.txt). The others have
+# their own (version-hexen.txt, version-heretic.txt, version-strife.txt),
+# which are not.
 
 on:
   # Anything landing on main is a release: a merge, or a direct push,
@@ -58,10 +59,12 @@ jobs:
         DOOM_UUID: ${{ secrets.APP_UUID_KEY }}
         HEXEN_UUID: ${{ secrets.HEXEN_APP_UUID_KEY }}
         HERETIC_UUID: ${{ secrets.HERETIC_APP_UUID_KEY }}
+        STRIFE_UUID: ${{ secrets.STRIFE_APP_UUID_KEY }}
       run: |
         test -n "$DOOM_UUID" || { echo "The APP_UUID_KEY secret is not set."; exit 1; }
         test -n "$HEXEN_UUID" || { echo "The HEXEN_APP_UUID_KEY secret is not set."; exit 1; }
         test -n "$HERETIC_UUID" || { echo "The HERETIC_APP_UUID_KEY secret is not set."; exit 1; }
+        test -n "$STRIFE_UUID" || { echo "The STRIFE_APP_UUID_KEY secret is not set."; exit 1; }
 
     - name: Checkout the code
       uses: actions/checkout@v4
@@ -106,8 +109,9 @@ jobs:
 
     - name: Cache the WADs
       # tools/build_data.sh fetches DOOM1.WAD from ataritt-doom's release,
-      # and the Hexen demo's HEXEN.WAD and the shareware HERETIC1.WAD from
-      # an idgames mirror, and checks each against the checksum it pins
+      # and the Hexen demo's HEXEN.WAD, the shareware HERETIC1.WAD and the
+      # Strife demo's STRIFE0.WAD from an idgames mirror, and checks each
+      # against the checksum it pins
       # (fetching it again if that ever changes), so the cache only saves
       # the downloads.
       uses: actions/cache@v4
@@ -116,22 +120,25 @@ jobs:
           build/data/DOOM1.WAD
           build/data/HEXEN.WAD
           build/data/HERETIC1.WAD
-        key: doom1-wad-v1.9-shareware-hexen-wad-demo-heretic1-wad-v1.2-shareware
+          build/data/STRIFE0.WAD
+        key: doom1-wad-v1.9-shareware-hexen-wad-demo-heretic1-wad-v1.2-shareware-strife0-wad-v1.1-demo
 
-    - name: Build all three games
-      # Into dist/doom, dist/hexen and dist/heretic. The Makefile skips the version bump,
-      # so this builds exactly what the tree says. The app UUIDs come from
-      # the secrets; the uuid-*.txt files are deliberately not committed.
+    - name: Build all four games
+      # Into dist/doom, dist/hexen, dist/heretic and dist/strife. The
+      # Makefile skips the version bump, so this builds exactly what the
+      # tree says. The app UUIDs come from the secrets; the uuid-*.txt files
+      # are deliberately not committed.
       env:
         APP_UUID_KEY: ${{ secrets.APP_UUID_KEY }}
         HEXEN_APP_UUID_KEY: ${{ secrets.HEXEN_APP_UUID_KEY }}
         HERETIC_APP_UUID_KEY: ${{ secrets.HERETIC_APP_UUID_KEY }}
+        STRIFE_APP_UUID_KEY: ${{ secrets.STRIFE_APP_UUID_KEY }}
       run: make
 
     - name: Build the level packs and music
       # The SD card data, as dist/doom/mddoom-level-packs.zip and the like
-      # in dist/hexen and dist/heretic: the level packs and the songs,
-      # built from the shareware and demo WADs with whd_gen from
+      # in dist/hexen, dist/heretic and dist/strife: the level packs and
+      # the songs, built from the shareware and demo WADs with whd_gen from
       # rp2040-doom at the commit tools/build_data.sh pins. After the
       # firmware, as build.sh empties those folders. A pack too big for
       # PACK_FLASH (memmap_rp.ld) fails the run here.
@@ -139,6 +146,7 @@ jobs:
         make packs
         make packs GAME=hexen
         make packs GAME=heretic
+        make packs GAME=strife
 
     - name: Tag the version and move latest
       run: |
@@ -157,17 +165,22 @@ jobs:
         DOOM_UUID: ${{ secrets.APP_UUID_KEY }}
         HEXEN_UUID: ${{ secrets.HEXEN_APP_UUID_KEY }}
         HERETIC_UUID: ${{ secrets.HERETIC_APP_UUID_KEY }}
+        STRIFE_UUID: ${{ secrets.STRIFE_APP_UUID_KEY }}
       run: |
         DOOM_VERSION=$(tr -d '\r\n' < version-doom.txt)
         HEXEN_VERSION=$(tr -d '\r\n' < version-hexen.txt)
         HERETIC_VERSION=$(tr -d '\r\n' < version-heretic.txt)
+        STRIFE_VERSION=$(tr -d '\r\n' < version-strife.txt)
         cp "dist/doom/$DOOM_UUID-$DOOM_VERSION.uf2" "dist/doom/$DOOM_UUID.uf2"
         cp "dist/hexen/$HEXEN_UUID-$HEXEN_VERSION.uf2" "dist/hexen/$HEXEN_UUID.uf2"
         cp "dist/heretic/$HERETIC_UUID-$HERETIC_VERSION.uf2" "dist/heretic/$HERETIC_UUID.uf2"
+        cp "dist/strife/$STRIFE_UUID-$STRIFE_VERSION.uf2" "dist/strife/$STRIFE_UUID.uf2"
         gh release upload latest \
           "dist/doom/$DOOM_UUID.uf2" "dist/doom/$DOOM_UUID.json" \
           dist/doom/mddoom-level-packs.zip \
           "dist/hexen/$HEXEN_UUID.uf2" "dist/hexen/$HEXEN_UUID.json" \
           dist/hexen/mdhexen-level-packs.zip \
           "dist/heretic/$HERETIC_UUID.uf2" "dist/heretic/$HERETIC_UUID.json" \
-          dist/heretic/mdheretic-level-packs.zip --clobber
+          dist/heretic/mdheretic-level-packs.zip \
+          "dist/strife/$STRIFE_UUID.uf2" "dist/strife/$STRIFE_UUID.json" \
+          dist/strife/mdstrife-level-packs.zip --clobber

@@ -3,10 +3,10 @@ VERSION := $(shell cat version-doom.txt)
 DEFAULT_APP_UUID_KEY := 44444444-4444-4444-8444-444444444444
 # Four games, each an app of its own: MD/DOOM, MD/Hexen, MD/Heretic and
 # MD/Strife. make doom, make hexen, make heretic and make strife build one,
-# plain make all but MD/Strife, which has no release yet, and the other targets
-# go by GAME, which is doom unless you say: make debug GAME=hexen. A game's
-# version is in version-GAME.txt, its UUID in uuid-GAME.txt (not committed) or,
-# before that, in APP_UUID_KEY, HEXEN_APP_UUID_KEY, HERETIC_APP_UUID_KEY or
+# plain make all of them, and the other targets go by GAME, which is doom
+# unless you say: make debug GAME=hexen. A game's version is in
+# version-GAME.txt, its UUID in uuid-GAME.txt (not committed) or, before that,
+# in APP_UUID_KEY, HEXEN_APP_UUID_KEY, HERETIC_APP_UUID_KEY or
 # STRIFE_APP_UUID_KEY, and what is built in dist/GAME.
 GAME ?= doom
 export GAME
@@ -23,11 +23,11 @@ UART_DEV ?=
 
 export STCMD_NO_TTY = 1
 
-## All that are released. One after the other even with -j, as they are built in the same
+## All of them. One after the other even with -j, as they are built in the same
 ## folders, and MD/DOOM last: the version.txt copies and target_firmware.h that
 ## a build leaves behind are committed, and are MD/DOOM's.
 .PHONY: all
-all: hexen heretic doom
+all: hexen heretic strife doom
 .NOTPARALLEL:
 
 ## Build production firmware for pico_w. Does NOT bump the version — it releases

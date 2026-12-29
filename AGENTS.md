@@ -75,8 +75,8 @@ Top-level build is driven by `build.sh` in the repo root:
 ./build.sh pico_w release 123e4567-e89b-12d3-a456-426614174000
 ```
 
-`make` (release, no version bump, the three games that are released: MD/Hexen,
-MD/Heretic, then MD/DOOM), `make doom`, `make hexen`, `make heretic` and
+`make` (release, no version bump, all four games: MD/Hexen, MD/Heretic,
+MD/Strife, then MD/DOOM), `make doom`, `make hexen`, `make heretic` and
 `make strife` (one of them), `make debug` (bumps the version; MD/DOOM, or the game
 that `GAME=hexen`, `GAME=heretic` or `GAME=strife` says) and
 `make uart` are the day-to-day entry points. The UUIDs come from `uuid-doom.txt`,
@@ -121,9 +121,9 @@ Build flow (orchestrated by `build.sh`):
 | Test card's `F3` says `PACK FAILED` | No `/doom/E1M1.whx` on the card, or it is larger than the 780 KB window. Build packs with `tools/levelpack.py` (see `tools/whd_gen/README.md`). |
 
 ### CI / release
-- **Every push to `main` is a release** (`.github/workflows/release.yml`): `make`, which builds all but MD/Strife, with the `APP_UUID_KEY`, `HEXEN_APP_UUID_KEY` and `HERETIC_APP_UUID_KEY` secrets, then `make packs` for each; a tag named from `version-doom.txt` (left alone if it already exists; the others' versions are not tagged), the `latest` tag moved to the commit, and each game's UF2 + JSON and level packs (`mddoom-level-packs.zip`, `mdhexen-level-packs.zip`, `mdheretic-level-packs.zip`) replaced on the `latest` GitHub Release. Any secret missing, or any game failing to build, stops it before anything is published. It can also be run by hand, from `main` only.
+- **Every push to `main` is a release** (`.github/workflows/release.yml`): `make`, with the `APP_UUID_KEY`, `HEXEN_APP_UUID_KEY`, `HERETIC_APP_UUID_KEY` and `STRIFE_APP_UUID_KEY` secrets, then `make packs` for each; a tag named from `version-doom.txt` (left alone if it already exists; the others' versions are not tagged), the `latest` tag moved to the commit, and each game's UF2 + JSON and level packs (`mddoom-level-packs.zip`, `mdhexen-level-packs.zip`, `mdheretic-level-packs.zip`, `mdstrife-level-packs.zip`) replaced on the `latest` GitHub Release. Any secret missing, or any game failing to build, stops it before anything is published. It can also be run by hand, from `main` only.
 - **`make packs` (`tools/build_data.sh`) builds the SD card data**: the level packs and the music, zipped under `doom/` as `dist/doom/mddoom-level-packs.zip`. It fetches its inputs into `build/data`, pinned: the shareware `DOOM1.WAD` from `ataritt-doom`'s `latest` release, by its SHA-256, and rp2040-doom at a commit for `whd_gen` (a pointer, not a submodule: `rp/build.sh` initialises every submodule on every firmware build). The budget is `PACK_FLASH`'s length in `memmap_rp.ld`, and `levelpack.py` exits non-zero if a pack is over it or `whd_gen` fails. The packs are byte-identical between runs and between x86-64 and Arm Linux, but not between Linux and macOS (libstdc++ and libc++ break ties differently; the sizes agree to a few bytes, and in Hatari every map loads with the same zone left and the same picture); a release built by CI is therefore not byte-for-byte the one built by hand on a Mac before it. Run it after building the game, which empties its folder. `DOOM1_WAD=path` uses a WAD you have, if it is that one. With `GAME=hexen` it makes `dist/hexen/mdhexen-level-packs.zip`, under `hexen/`, from the Hexen demo's `HEXEN.WAD` (`HEXEN_WAD=path`), out of id's `hexndemo.zip` from the first idgames mirror that has it.
-- `.github/workflows/pr.yml` builds pull requests to `main`, the released games' firmware and data, and publishes nothing.
+- `.github/workflows/pr.yml` builds pull requests to `main`, all four games' firmware and data, and publishes nothing.
 - Both skip a change that touches nothing but documentation (`**.md`) or the EmuMD build (`emu/**`, which includes the submodule, `mdfw.ini`, `hexen.ini`, `heretic.ini` and `strife.ini`); the two `paths-ignore` lists must match. Run the release by hand to publish one of those anyway. The `Makefile` is not on the list, as the release builds with it, which is why `make emu` lives in `emu/emu.mk`.
 - `make tag` tags HEAD with the contents of `version-doom.txt` and pushes the tag.
 
@@ -1064,9 +1064,9 @@ is 0 or 1 as `HEXEN` is, and `RAVEN` is 1 for either (and for MD/Strife).
 
 `GAME=strife` builds Strife, from the game's demo, in the same way:
 `uuid-strife.txt`, `desc/app-strife.json`, folder `/strife`, `strife.ini`,
-`version-strife.txt`. Plain `make`, and so the release, leaves it out. In C
-`STRIFE` is 0 or 1 as `HEXEN` is; `RAVEN` is 1 for it too, though the
-game is Rogue's, as it is built from the same `rp/src/doom/raven/`.
+`version-strife.txt`. In C `STRIFE` is 0 or 1 as `HEXEN` is; `RAVEN` is 1
+for it too, though the game is Rogue's, as it is built from the same
+`rp/src/doom/raven/`.
 
 - **The game** is `rp/src/doom/strife/`, from Chocolate Doom's `src/strife`,
   its `P_*` files and status bar on Hexen's packed structures. Chocolate Strife

@@ -1,7 +1,7 @@
 name: PR
 
 # Does it build? That is the whole job. This runs the same `make` and
-# `make packs` as release.yml, for all three games, so a PR that would break
+# `make packs` as release.yml, for all four games, so a PR that would break
 # the release (a level pack too big to load, say) fails here instead,
 # but it tags nothing, publishes nothing and keeps no artifacts. There
 # is no host test suite in this repo -- verification is a build, a UF2
@@ -74,8 +74,9 @@ jobs:
 
     - name: Cache the WADs
       # tools/build_data.sh fetches DOOM1.WAD from ataritt-doom's release,
-      # and the Hexen demo's HEXEN.WAD and the shareware HERETIC1.WAD from
-      # an idgames mirror, and checks each against the checksum it pins
+      # and the Hexen demo's HEXEN.WAD, the shareware HERETIC1.WAD and the
+      # Strife demo's STRIFE0.WAD from an idgames mirror, and checks each
+      # against the checksum it pins
       # (fetching it again if that ever changes), so the cache only saves
       # the downloads.
       uses: actions/cache@v4
@@ -84,9 +85,10 @@ jobs:
           build/data/DOOM1.WAD
           build/data/HEXEN.WAD
           build/data/HERETIC1.WAD
-        key: doom1-wad-v1.9-shareware-hexen-wad-demo-heretic1-wad-v1.2-shareware
+          build/data/STRIFE0.WAD
+        key: doom1-wad-v1.9-shareware-hexen-wad-demo-heretic1-wad-v1.2-shareware-strife0-wad-v1.1-demo
 
-    - name: Build all three games
+    - name: Build all four games
       # No UUIDs on purpose. The Makefile falls back to the sample UUID,
       # which is all a build check needs, and it keeps this working for
       # pull requests from forks, where secrets are not available.
@@ -102,3 +104,4 @@ jobs:
         make packs
         make packs GAME=hexen
         make packs GAME=heretic
+        make packs GAME=strife
