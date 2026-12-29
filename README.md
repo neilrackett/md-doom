@@ -224,10 +224,10 @@ Your SidecarT has only got 1,152KB available for both code and data, and the sma
 The releases page has them ready made, but if you'd like to build them yourself, `make packs` does it all: it downloads the shareware or demo version of the game and the source of rp2040-doom's `whd_gen` (all pinned, in `tools/build_data.sh`), builds the packs and the music, and zips them as the release ships them. You'll need git, cmake, a C++ compiler and Python 3, and for Heretic `bsdtar` (macOS has it; on Linux it is in `libarchive-tools`).
 
 ```bash
-make packs              # dist/doom/mddoom-level-packs.zip
-HERETIC=1 make packs    # dist/heretic/mdheretic-level-packs.zip
-HEXEN=1 make packs      # dist/hexen/mdhexen-level-packs.zip
-STRIFE=1 make packs     # dist/strife/mdstrife-level-packs.zip
+make packs                 # dist/doom/mddoom-level-packs.zip
+make packs GAME=heretic    # dist/heretic/mdheretic-level-packs.zip
+make packs GAME=hexen      # dist/hexen/mdhexen-level-packs.zip
+make packs GAME=strife     # dist/strife/mdstrife-level-packs.zip
 ```
 
 ### Using another WAD
@@ -248,7 +248,7 @@ python3 tools/levelpack.py DOOM1.WAD packs --doom-src rp/src/doom/doom \
 python3 tools/levelpack.py DOOM1.WAD packs --doom-src rp/src/doom/doom --maps none
 ```
 
-For Hexen, once `HEXEN=1 make packs` has built `whd_gen`:
+For Hexen, once `make packs GAME=hexen` has built `whd_gen`:
 
 ```bash
 python3 tools/hexenpack.py HEXEN.WAD packs --hexen-src rp/src/doom/hexen \
@@ -295,14 +295,14 @@ make uart
 
 Each game is built in its own folder, and `make debug`, `make packs` and `make emu` are for MD/DOOM unless you say otherwise:
 
-| Game       | Say         | Built in       | UUID from                                    |
-| ---------- | ----------- | -------------- | -------------------------------------------- |
-| MD/DOOM    |             | `dist/doom`    | `uuid-doom.txt` or `APP_UUID_KEY`            |
-| MD/Heretic | `HERETIC=1` | `dist/heretic` | `uuid-heretic.txt` or `HERETIC_APP_UUID_KEY` |
-| MD/Hexen   | `HEXEN=1`   | `dist/hexen`   | `uuid-hexen.txt` or `HEXEN_APP_UUID_KEY`     |
-| MD/Strife  | `STRIFE=1`  | `dist/strife`  | `uuid-strife.txt` or `STRIFE_APP_UUID_KEY`   |
+| Game       | Say            | Built in       | UUID from                                    |
+| ---------- | -------------- | -------------- | -------------------------------------------- |
+| MD/DOOM    |                | `dist/doom`    | `uuid-doom.txt` or `APP_UUID_KEY`            |
+| MD/Heretic | `GAME=heretic` | `dist/heretic` | `uuid-heretic.txt` or `HERETIC_APP_UUID_KEY` |
+| MD/Hexen   | `GAME=hexen`   | `dist/hexen`   | `uuid-hexen.txt` or `HEXEN_APP_UUID_KEY`     |
+| MD/Strife  | `GAME=strife`  | `dist/strife`  | `uuid-strife.txt` or `STRIFE_APP_UUID_KEY`   |
 
-For example, `HERETIC=1 make debug`.
+For example, `make debug GAME=heretic`.
 
 Flash and RAM are both nearly full; `AGENTS.md` has the budgets, the architecture notes and the improvements backlog.
 
@@ -313,9 +313,9 @@ You can also run the games on your Mac or Linux PC, no SidecarT required, using 
 ```bash
 emu/emumd/tools/mdfw hatari            # once: builds EmuMD's Hatari, downloads EmuTOS
 make emu                               # builds and runs MD/DOOM in Hatari
-HERETIC=1 make emu                     # builds and runs MD/Heretic
-HEXEN=1 make emu                       # builds and runs MD/Hexen
-STRIFE=1 make emu                      # builds and runs MD/Strife
+make emu GAME=heretic                  # builds and runs MD/Heretic
+make emu GAME=hexen                    # builds and runs MD/Hexen
+make emu GAME=strife                   # builds and runs MD/Strife
 make emu MONO=1                        # MD/DOOM on a mono monitor
 make emu RECORD=doom.avi               # records picture and sound until you quit
 make emu-tt                            # MD/DOOM on a TT, in 256 colours

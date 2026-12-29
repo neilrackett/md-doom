@@ -92,17 +92,6 @@ terraintype_t terraintypes[] =
 };
 #endif
 
-static const hxanim_t *anims;
-const byte *TerrainTypes;
-
-//
-// P_InitPicAnims
-//
-void P_InitPicAnims (void)
-{
-    anims = (const hxanim_t *) W_CacheLumpName("ANIMS", PU_STATIC);
-}
-
 //
 // P_GetTerrainType
 // villsa [STRIFE] new function
@@ -112,16 +101,6 @@ terraintype_e P_GetTerrainType(mobj_t* mobj)
     const sector_t *const sec = mobj->subsector->sector;
 
     return mobj->z <= sec->floorheight ? TerrainTypes[sec->floorpic] : FLOOR_SOLID;
-}
-
-//
-// P_InitTerrainTypes
-// villsa [STRIFE] new function
-// Initialize terrain types
-//
-void P_InitTerrainTypes(void)
-{
-    TerrainTypes = (const byte *) W_CacheLumpName("TERRAIN", PU_STATIC);
 }
 
 
@@ -1304,50 +1283,6 @@ void P_PlayerInSpecialSector (player_t* player)
 
 
 //
-// P_UpdateSpecials
-// Animate planes, scroll walls, etc.
-//
-// [STRIFE] Modifications to support multiple scrolling line types.
-//
-void P_UpdateSpecials (void)
-{
-    const hxanim_t *anim = anims;
-
-    //  ANIMATE FLATS AND TEXTURES GLOBALLY
-    for (int i = 0; i < hx_level.info->numanims; i++)
-    {
-        const hxframe_t *const frames = (const hxframe_t *) (anim + 1);
-        uint8_t *const translation =
-            anim->flat ? hx_flattranslation : hx_texturetranslation;
-        int pic = (leveltime / frames[0].tics) % anim->count;
-
-        for (int j = 0; j < anim->count; j++)
-        {
-            translation[frames[j].pic] = frames[pic].pic;
-            pic = pic + 1 == anim->count ? 0 : pic + 1;
-        }
-        anim = (const hxanim_t *) (frames + anim->count);
-    }
-
-    // MD/Strife: for the lines that scroll see P_ScrolledBy.
-
-    //  DO BUTTONS
-    for (int i = 0; i < MAXBUTTONS; i++)
-        if (buttonlist[i].btimer)
-        {
-            buttonlist[i].btimer--;
-            if (!buttonlist[i].btimer)
-            {
-                hx_set_line_texture(buttonlist[i].line, 0,
-                                    buttonlist[i].where,
-                                    buttonlist[i].btexture);
-                S_StartSound(SECTOR_ORG(buttonlist[i].line->frontsector),sfx_swtchn);
-                memset(&buttonlist[i],0,sizeof(button_t));
-            }
-        }
-}
-
-//
 // P_ScrolledBy
 //
 // MD/Strife: how far the front wall of a line has scrolled, which comes to
@@ -1536,7 +1471,4 @@ void P_SpawnSpecials (void)
 
     for (i = 0;i < MAXPLATS;i++)
         activeplats[i] = NULL;
-
-    for (i = 0;i < MAXBUTTONS;i++)
-        memset(&buttonlist[i],0,sizeof(button_t));
 }

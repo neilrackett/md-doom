@@ -118,26 +118,21 @@ add_subdirectory(settings)
 # Tell CMake where to find other source code
 add_subdirectory(${FATFS_SDK_PATH}/src build)
   
-# Which game: MD/DOOM, or with HEXEN=1, HERETIC=1 or STRIFE=1 in the
-# environment MD/Hexen, MD/Heretic or MD/Strife. RAVEN is what those three
-# have in common.
+# Which game: GAME in the environment, which is doom (as it is if not set),
+# hexen, heretic or strife. The last three have a definition each, HEXEN,
+# HERETIC and STRIFE, and RAVEN is what they have in common.
+set(GAME $ENV{GAME})
+if(NOT GAME)
+    set(GAME doom)
+endif()
 set(HEXEN 0)
 set(HERETIC 0)
 set(STRIFE 0)
 set(RAVEN 0)
-set(GAME doom)
-if("$ENV{HEXEN}" STREQUAL "1")
-    set(HEXEN 1)
+if(NOT GAME STREQUAL "doom")
+    string(TOUPPER ${GAME} NAME)
+    set(${NAME} 1)
     set(RAVEN 1)
-    set(GAME hexen)
-elseif("$ENV{HERETIC}" STREQUAL "1")
-    set(HERETIC 1)
-    set(RAVEN 1)
-    set(GAME heretic)
-elseif("$ENV{STRIFE}" STREQUAL "1")
-    set(STRIFE 1)
-    set(RAVEN 1)
-    set(GAME strife)
 endif()
 message("GAME: ${GAME}")
 

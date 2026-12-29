@@ -100,5 +100,5 @@ jobs:
       # (memmap_rp.ld) fails the run.
       run: |
         make packs
-        HEXEN=1 make packs
-        HERETIC=1 make packs
+        make packs GAME=hexen
+        make packs GAME=heretic

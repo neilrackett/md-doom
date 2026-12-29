@@ -284,8 +284,7 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill) {
   P_LoadMap(label);
   R_InitData(); /* another map, another pack */
   R_InitSky(map);
-  P_InitSwitchList();
-  P_InitTerrainTypes();
+  P_InitSurfaces();
 #if !STRIFE
   P_InitLava();
 
@@ -300,8 +299,6 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill) {
   P_SpawnSpecials();
 #if HEXEN
   P_InitLightning();
-#else
-  P_InitPicAnims();
 #endif
 #if STRIFE
   P_DialogLoad();

@@ -22,7 +22,7 @@
 #define P_SPEC_H
 
 
-extern const byte *TerrainTypes;        // MD/Hexen: in the pack, by flat
+#include "p_button.h"
 
 //
 //      scrolling line specials
@@ -39,14 +39,10 @@ extern mobj_t LavaInflictor;
 #define MO_TELEPORTMAN 14
 
 // at game start
-void P_InitTerrainTypes(void);
 void P_InitLava(void);
 
 // at map load
 void P_SpawnSpecials(void);
-
-// every tic
-void P_UpdateSpecials(void);
 
 // when needed
 boolean P_ExecuteLineSpecial(int special, const byte *args, line_t * line,
@@ -205,29 +201,6 @@ void T_Phase(phase_t * phase);
 void P_SpawnPhasedLight(sector_t * sector, int base, int index);
 void P_SpawnLightSequence(sector_t * sector, int indexStep);
 #endif
-
-/*
-===============================================================================
-
-							P_SWITCH
-
-===============================================================================
-*/
-typedef struct
-{
-    line_t *line;
-    uint8_t where;              // MD/Hexen: CST_*
-    uint8_t btexture;
-    uint8_t btimer;
-} button_t;
-
-#define MAXBUTTONS 16           // 4 players, 4 buttons each at once, max.
-#define BUTTONTIME 35           // 1 second
-
-extern button_t buttonlist[MAXBUTTONS];
-
-void P_ChangeSwitchTexture(line_t * line, int useAgain);
-void P_InitSwitchList(void);
 
 /*
 ===============================================================================

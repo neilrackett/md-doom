@@ -42,8 +42,6 @@ static boolean CheckedLockedDoor(mobj_t * mo, byte lock);
 
 // PUBLIC DATA DEFINITIONS -------------------------------------------------
 
-const byte *TerrainTypes;
-
 // PRIVATE DATA DEFINITIONS ------------------------------------------------
 
 mobj_t LavaInflictor;
@@ -61,18 +59,6 @@ void P_InitLava(void)
     memset(&LavaInflictor, 0, sizeof(mobj_t));
     LavaInflictor.type = MT_CIRCLEFLAME;
     LavaInflictor.flags2 = MF2_FIREDAMAGE | MF2_NODMGTHRUST;
-}
-
-//==========================================================================
-//
-// P_InitTerrainTypes
-//
-//==========================================================================
-
-void P_InitTerrainTypes(void)
-{
-    // MD/Hexen: called for every map, whose pack says.
-    TerrainTypes = (const byte *) W_CacheLumpName("TERRAIN", PU_STATIC);
 }
 
 //==========================================================================
@@ -976,34 +962,6 @@ void P_PlayerOnSpecialFlat(player_t * player, int floorType)
     }
 }
 
-//----------------------------------------------------------------------------
-//
-// PROC P_UpdateSpecials
-//
-//----------------------------------------------------------------------------
-
-void P_UpdateSpecials(void)
-{
-    int i;
-
-    // Handle buttons
-    for (i = 0; i < MAXBUTTONS; i++)
-    {
-        if (buttonlist[i].btimer)
-        {
-            buttonlist[i].btimer--;
-            if (!buttonlist[i].btimer)
-            {
-                hx_set_line_texture(buttonlist[i].line, 0,
-                                    buttonlist[i].where,
-                                    buttonlist[i].btexture);
-                //S_StartSound((mobj_t *)&buttonlist[i].soundorg, sfx_switch);
-                memset(&buttonlist[i], 0, sizeof(button_t));
-            }
-        }
-    }
-}
-
 /*
 ==============================================================================
 
@@ -1090,8 +1048,6 @@ void P_SpawnSpecials(void)
         activeceilings[i] = NULL;
     for (i = 0; i < MAXPLATS; i++)
         activeplats[i] = NULL;
-    for (i = 0; i < MAXBUTTONS; i++)
-        memset(&buttonlist[i], 0, sizeof(button_t));
 
     // Initialize flat and texture animations
     P_InitFTAnims();

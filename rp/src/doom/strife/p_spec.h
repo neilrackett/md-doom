@@ -31,8 +31,7 @@
 #define MO_TELEPORTMAN          14
 
 
-// at game start
-void    P_InitPicAnims (void);
+#include "p_button.h"
 
 // villsa [STRIFE]
 enum
@@ -44,20 +43,14 @@ enum
 };
 typedef int terraintype_e;
 
-extern const byte *TerrainTypes;
-
 // MD/Strife: worked out from the time instead: how far a line's wall has
 // gone.
 void P_ScrolledBy(const line_t *line, fixed_t *x, fixed_t *y);
 
-void P_InitTerrainTypes(void);                  // villsa [STRIFE]
 terraintype_e P_GetTerrainType(mobj_t* mobj);   // villsa [STRIFE]
 
 // at map load
 void    P_SpawnSpecials (void);
-
-// every tic
-void    P_UpdateSpecials (void);
 
 // when needed
 boolean
@@ -210,40 +203,6 @@ EV_LightTurnOn
 
 void    T_Glow(thinker_t* thinker);
 void    P_SpawnGlowingLight(sector_t* sector);
-
-
-//
-// P_SWITCH
-//
-typedef struct
-{
-    line_t*     line;
-    uint8_t     where;          // MD/Strife: CST_*
-    uint8_t     btexture;
-    uint8_t     btimer;
-
-} button_t;
-
-
- // 4 players, 4 buttons each at once, max.
-#define MAXBUTTONS              16
-
- // 1 second, in ticks.
-#define BUTTONTIME      35
-
-// MD/Strife: SWITCHES, hx_map.h
-extern const hxswitch_t *switchlist;
-extern int numswitches;
-
-extern button_t buttonlist[MAXBUTTONS];
-void P_StartButton(line_t* line, int w, int texture, int time);
-
-void
-P_ChangeSwitchTexture
-( line_t*       line,
-  int           useAgain );
-
-void P_InitSwitchList(void);
 
 
 //

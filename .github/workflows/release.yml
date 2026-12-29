@@ -137,8 +137,8 @@ jobs:
       # PACK_FLASH (memmap_rp.ld) fails the run here.
       run: |
         make packs
-        HEXEN=1 make packs
-        HERETIC=1 make packs
+        make packs GAME=hexen
+        make packs GAME=heretic
 
     - name: Tag the version and move latest
       run: |

@@ -209,9 +209,6 @@ struct
 };
 #endif
 
-static const hxanim_t *anims;
-const byte *TerrainTypes;
-
 mobj_t LavaInflictor;
 
 //----------------------------------------------------------------------------
@@ -225,30 +222,6 @@ void P_InitLava(void)
     memset(&LavaInflictor, 0, sizeof(mobj_t));
     LavaInflictor.type = MT_PHOENIXFX2;
     LavaInflictor.flags2 = MF2_FIREDAMAGE | MF2_NODMGTHRUST;
-}
-
-//----------------------------------------------------------------------------
-//
-// PROC P_InitTerrainTypes
-//
-//----------------------------------------------------------------------------
-
-void P_InitTerrainTypes(void)
-{
-    // MD/Heretic: called for every map, whose pack says.
-    TerrainTypes = (const byte *) W_CacheLumpName("TERRAIN", PU_STATIC);
-}
-
-//----------------------------------------------------------------------------
-//
-// PROC P_InitPicAnims
-//
-//----------------------------------------------------------------------------
-
-void P_InitPicAnims(void)
-{
-    // MD/Heretic: called for every map, whose pack has those it needs.
-    anims = (const hxanim_t *) W_CacheLumpName("ANIMS", PU_STATIC);
 }
 
 /*
@@ -918,54 +891,6 @@ void P_PlayerInSpecialSector(player_t * player)
     }
 }
 
-//----------------------------------------------------------------------------
-//
-// PROC P_UpdateSpecials
-//
-// Animate planes, scroll walls, etc.
-//
-//----------------------------------------------------------------------------
-
-void P_UpdateSpecials(void)
-{
-    int i;
-    const hxanim_t *anim = anims;
-
-    // Animate flats and textures
-    for (i = 0; i < hx_level.info->numanims; i++)
-    {
-        const hxframe_t *const frames = (const hxframe_t *) (anim + 1);
-        uint8_t *const translation =
-            anim->flat ? hx_flattranslation : hx_texturetranslation;
-        int pic = (leveltime / frames[0].tics) % anim->count;
-
-        for (int j = 0; j < anim->count; j++)
-        {
-            translation[frames[j].pic] = frames[pic].pic;
-            pic = pic + 1 == anim->count ? 0 : pic + 1;
-        }
-        anim = (const hxanim_t *) (frames + anim->count);
-    }
-    // MD/Heretic: for scrolling textures see P_ScrolledBy.
-    // Handle buttons
-    for (i = 0; i < MAXBUTTONS; i++)
-    {
-        if (buttonlist[i].btimer)
-        {
-            buttonlist[i].btimer--;
-            if (!buttonlist[i].btimer)
-            {
-                hx_set_line_texture(buttonlist[i].line, 0,
-                                    buttonlist[i].where,
-                                    buttonlist[i].btexture);
-                S_StartSound(SECTOR_ORG(buttonlist[i].line->frontsector),
-                             sfx_switch);
-                memset(&buttonlist[i], 0, sizeof(button_t));
-            }
-        }
-    }
-}
-
 //============================================================
 //
 //      Special Stuff that can't be categorized
@@ -1112,8 +1037,6 @@ void P_SpawnSpecials(void)
         activeceilings[i] = NULL;
     for (i = 0; i < MAXPLATS; i++)
         activeplats[i] = NULL;
-    for (i = 0; i < MAXBUTTONS; i++)
-        memset(&buttonlist[i], 0, sizeof(button_t));
 }
 
 //----------------------------------------------------------------------------

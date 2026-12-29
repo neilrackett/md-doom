@@ -43,13 +43,15 @@ DEBUG_MODE = 1
 # an STE without a plain ST. Override on the make command line (build.sh
 # passes FORCE_NO_DMA through).
 FORCE_NO_DMA ?= 0
-# HEXEN=1 builds it for MD/Hexen, HERETIC=1 for MD/Heretic and STRIFE=1 for
-# MD/Strife: only the names differ. build.sh passes these through too.
-HEXEN ?= 0
-HERETIC ?= 0
-STRIFE ?= 0
-GAME = $(if $(filter 1,$(HEXEN)),MD/Hexen,$(if $(filter 1,$(HERETIC)),MD/Heretic,$(if $(filter 1,$(STRIFE)),MD/Strife,MD/DOOM)))
-VASMFLAGS=-Faout -quiet -x -m68000 -spaces -showopt -devpac -D_DEBUG=$(DEBUG_MODE) -DFORCE_NO_DMA=$(FORCE_NO_DMA) -DHEXEN=$(HEXEN) -DHERETIC=$(HERETIC) -DSTRIFE=$(STRIFE) -DGEMDOS_DATE=$(GEMDOS_DATE_FORMATTED) -DGEMDOS_TIME=$(GEMDOS_TIME_FORMATTED) -DVERSION_MAJOR=\"$(VERSION_MAJOR)\" -DVERSION_MINOR=\"$(VERSION_MINOR)\" -DVERSION_PATCH=\"$(VERSION_PATCH)\"
+# Which game it is built for, which build.sh passes through too: only the
+# names differ, its own and that of the file the desktop shows on the
+# cartridge's drive.
+GAME ?= doom
+NAMES_doom = MD/DOOM MDDOOM.TOS
+NAMES_hexen = MD/Hexen MDHEXEN.TOS
+NAMES_heretic = MD/Heretic MDHERTIC.TOS
+NAMES_strife = MD/Strife MDSTRIFE.TOS
+VASMFLAGS=-Faout -quiet -x -m68000 -spaces -showopt -devpac -D_DEBUG=$(DEBUG_MODE) -DFORCE_NO_DMA=$(FORCE_NO_DMA) -DGEMDOS_DATE=$(GEMDOS_DATE_FORMATTED) -DGEMDOS_TIME=$(GEMDOS_TIME_FORMATTED) -DVERSION_MAJOR=\"$(VERSION_MAJOR)\" -DVERSION_MINOR=\"$(VERSION_MINOR)\" -DVERSION_PATCH=\"$(VERSION_PATCH)\"
 VASM = vasm
 VLINK =  vlink
 LINKER_SCRIPT = $(SOURCES_DIR)/userfw.ld
@@ -67,12 +69,15 @@ prepare: clean
 
 clean-compile : clean main.o userfw.o
 
-# main.s prints a boot banner, so write version.inc from version.txt for
-# it to include. Done here rather than through the -D string macros
-# above, which vasm will not concatenate inside a dc.b, so the banner the
-# user reads always matches the build. Same arrangement as MD/Net.
+# main.s prints the names and a boot banner, so write version.inc from them
+# and version.txt for it to include, as macros. Done here rather than through
+# the -D string macros above, which vasm will not concatenate inside a dc.b,
+# so the banner the user reads always matches the build.
 main.o: prepare
-	printf 'banner_txt:\tdc.b "$(GAME) $(VERSION) (c)2026 Neil Rackett",13,10\n\tdc.b "GPLv3 neilrackett.com/atarist",13,10,0\n\teven\n' > $(SOURCES_DIR)/version.inc
+	printf '%s\tmacro\n\tdc.b "%s"\n\tendm\n' \
+	    game_name '$(word 1,$(NAMES_$(GAME)))' \
+	    tos_name '$(word 2,$(NAMES_$(GAME)))' \
+	    game_version '$(VERSION)' > $(SOURCES_DIR)/version.inc
 	$(VASM) $(VASMFLAGS) $(SOURCES_DIR)/main.s -o $(BUILD_DIR)/main.o
 
 userfw.o: prepare

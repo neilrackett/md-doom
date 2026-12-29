@@ -20,22 +20,12 @@ if [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then
     exit 1
 fi
 
-# Which game: MD/DOOM, or with HEXEN=1 MD/Hexen, with HERETIC=1 MD/Heretic or
-# with STRIFE=1 MD/Strife
-if [ "${HEXEN:-0}" = "1" ]; then
-    GAME=hexen
-elif [ "${HERETIC:-0}" = "1" ]; then
-    GAME=heretic
-elif [ "${STRIFE:-0}" = "1" ]; then
-    GAME=strife
-else
-    GAME=doom
-fi
+# Which game: doom, hexen, heretic or strife
+export GAME=${GAME:-doom}
 
-# Increment the game's patch version (version-doom.txt, version-hexen.txt,
-# version-heretic.txt or version-strife.txt) on every build run and sync
-# sub-project files
-GAME=$GAME "$SCRIPT_DIR/tools/bump_version.sh" --repo-root "$SCRIPT_DIR"
+# Increment the game's patch version (version-$GAME.txt) on every build run
+# and sync sub-project files
+"$SCRIPT_DIR/tools/bump_version.sh" --repo-root "$SCRIPT_DIR"
 
 # Display the version information
 VERSION=$(cat version-$GAME.txt)

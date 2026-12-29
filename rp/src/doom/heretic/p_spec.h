@@ -27,7 +27,7 @@
 ===============================================================================
 */
 
-extern const byte *TerrainTypes;        // MD/Heretic: in the pack, by flat
+#include "p_button.h"
 
 // MD/Heretic: worked out from the time instead: how far a line's wall has
 // gone.
@@ -37,15 +37,12 @@ void P_ScrolledBy(const line_t *line, fixed_t *x, fixed_t *y);
 #define	MO_TELEPORTMAN		14
 
 // at map load
-void P_InitPicAnims(void);
-void P_InitTerrainTypes(void);
 void P_InitLava(void);
 void P_SpawnSpecials(void);
 void P_InitAmbientSound(void);
 void P_AddAmbientSfx(int sequence);
 
 // every tic
-void P_UpdateSpecials(void);
 void P_AmbientSound(void);
 
 // when needed
@@ -124,29 +121,6 @@ void EV_TurnTagLightsOff(line_t * line);
 void EV_LightTurnOn(line_t * line, int bright);
 void T_Glow(thinker_t *thinker);
 void P_SpawnGlowingLight(sector_t * sector);
-
-/*
-===============================================================================
-
-							P_SWITCH
-
-===============================================================================
-*/
-typedef struct
-{
-    line_t *line;
-    uint8_t where;              // MD/Heretic: CST_*
-    uint8_t btexture;
-    uint8_t btimer;
-} button_t;
-
-#define	MAXBUTTONS	16      // 4 players, 4 buttons each at once, max.
-#define BUTTONTIME	35      // 1 second
-
-extern button_t buttonlist[MAXBUTTONS];
-
-void P_ChangeSwitchTexture(line_t * line, int useAgain);
-void P_InitSwitchList(void);
 
 /*
 ===============================================================================

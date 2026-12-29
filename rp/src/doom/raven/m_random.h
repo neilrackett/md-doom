@@ -13,12 +13,15 @@
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 // GNU General Public License for more details.
 //
-// MD/Strife: from Chocolate Doom's heretic, changed for the RP2040; what is
-// different is marked so. Copyright (C) 2026 Neil Rackett,
-// SPDX-License-Identifier: GPL-3.0-or-later, for the changes.
+// MD/Hexen, MD/Heretic and MD/Strife: from Chocolate Doom's heretic.
+// Copyright (C) 2026 Neil Rackett, SPDX-License-Identifier: GPL-3.0-or-later,
+// for the changes.
 
-#ifndef STRIFE_M_RANDOM_H
-#define STRIFE_M_RANDOM_H
+#ifndef RAVEN_M_RANDOM_H
+#define RAVEN_M_RANDOM_H
+
+// Most damage defined using HITDICE
+#define HITDICE(a) ((1+(P_Random()&7))*a)
 
 int M_Random(void);
 // returns a number from 0 to 255
@@ -30,5 +33,8 @@ void M_ClearRandom(void);
 
 extern int rndindex;
 
-#endif // STRIFE_M_RANDOM_H
+// Defined version of P_Random() - P_Random()
+int P_SubRandom (void);
+
+#endif // RAVEN_M_RANDOM_H
 

@@ -6,14 +6,10 @@
 #
 
 # Build the SD card data -- the level packs and the music -- and zip them
-# as the release ships them, under doom/:
+# as the release ships them, under $GAME/, which is doom, hexen, heretic or
+# strife, and doom if it is not set:
 #
-#   tools/build_data.sh [OUT.zip]     (default dist/doom/mddoom-level-packs.zip)
-#
-# or, with HEXEN=1, MD/Hexen's, under hexen/
-# (dist/hexen/mdhexen-level-packs.zip), with HERETIC=1, MD/Heretic's, under
-# heretic/ (dist/heretic/mdheretic-level-packs.zip), or with STRIFE=1,
-# MD/Strife's, under strife/ (dist/strife/mdstrife-level-packs.zip).
+#   tools/build_data.sh [OUT.zip]     (default dist/$GAME/md$GAME-level-packs.zip)
 #
 # Everything it needs it fetches into build/data, pinned: the shareware
 # DOOM1.WAD, the HEXEN.WAD of Hexen's demo, the shareware HERETIC1.WAD or the
@@ -27,8 +23,9 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$ROOT/build/data
-if [ "${HEXEN:-0}" = 1 ]; then
-    GAME=hexen
+GAME=${GAME:-doom}
+case $GAME in
+hexen)
     WAD_NAME=HEXEN.WAD
     WAD=${HEXEN_WAD:-$WORK/$WAD_NAME}
     # The 4-level demo's, as re-released on 18 October 1995 (10,644,136
@@ -38,8 +35,8 @@ if [ "${HEXEN:-0}" = 1 ]; then
         https://youfailit.net/pub/idgames/idstuff/hexen/hexndemo.zip
         https://ftp.fu-berlin.de/pc/games/idgames/idstuff/hexen/hexndemo.zip"
     WAD_SHA256=c26d6e5ca01039d40f9e53fbc15a242616c633f4bbc0fca0b3f73b871101311d
-elif [ "${HERETIC:-0}" = 1 ]; then
-    GAME=heretic
+    ;;
+heretic)
     WAD_NAME=HERETIC1.WAD
     WAD=${HERETIC1_WAD:-$WORK/$WAD_NAME}
     # The shareware one, v1.2 (5,120,920 bytes), from id's own zip in the
@@ -49,8 +46,8 @@ elif [ "${HERETIC:-0}" = 1 ]; then
         https://youfailit.net/pub/idgames/idstuff/heretic/htic_v12.zip
         https://ftp.fu-berlin.de/pc/games/idgames/idstuff/heretic/htic_v12.zip"
     WAD_SHA256=3ab2f21828877e49e5eb3220785aaf8798050b7c4132003b5db7b8f3678bede4
-elif [ "${STRIFE:-0}" = 1 ]; then
-    GAME=strife
+    ;;
+strife)
     WAD_NAME=STRIFE0.WAD
     WAD=${STRIFE0_WAD:-$WORK/$WAD_NAME}
     # The demo's, v1.1 (9,934,413 bytes), from Rogue's own zip in the idgames
@@ -60,15 +57,20 @@ elif [ "${STRIFE:-0}" = 1 ]; then
         https://youfailit.net/pub/idgames/roguestuff/strife11.zip
         https://ftp.fu-berlin.de/pc/games/idgames/roguestuff/strife11.zip"
     WAD_SHA256=f7f557657cbfd5c7eacaaf9d8aaf3e80512467b51ebfb7c567078ef9bf648ef8
-else
-    GAME=doom
+    ;;
+doom)
     WAD_NAME=DOOM1.WAD
     WAD=${DOOM1_WAD:-$WORK/$WAD_NAME}
     # The shareware one, v1.9 (4,196,020 bytes), from ataritt-doom's
     # release, whose own workflow never replaces it.
     WAD_URLS=https://github.com/neilrackett/ataritt-doom/releases/download/latest/DOOM1.WAD
     WAD_SHA256=1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771
-fi
+    ;;
+*)
+    echo "ERROR: GAME is $GAME, not doom, hexen, heretic or strife"
+    exit 1
+    ;;
+esac
 OUT=${1:-$ROOT/dist/$GAME/md$GAME-level-packs.zip}
 # whd_gen's source.
 RP2040_DOOM_URL=https://github.com/kilograham/rp2040-doom.git

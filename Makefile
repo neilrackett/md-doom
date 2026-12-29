@@ -1,15 +1,15 @@
 # MD/DOOM's version, which is the one that is tagged
 VERSION := $(shell cat version-doom.txt)
 DEFAULT_APP_UUID_KEY := 44444444-4444-4444-8444-444444444444
-# Four games, each an app of its own: MD/DOOM, or with HEXEN=1 MD/Hexen, with
-# HERETIC=1 MD/Heretic or with STRIFE=1 MD/Strife. make doom, make hexen, make
-# heretic and make strife build one, plain make all but MD/Strife, which has
-# no release yet, and the other targets go by HEXEN, HERETIC and STRIFE. A
-# game's version is in version-GAME.txt, its UUID in uuid-GAME.txt (not
-# committed) or, before that, in APP_UUID_KEY, HEXEN_APP_UUID_KEY,
-# HERETIC_APP_UUID_KEY or STRIFE_APP_UUID_KEY, and what is built in dist/GAME.
-export HEXEN HERETIC STRIFE
-GAME := $(if $(filter 1,$(HEXEN)),hexen,$(if $(filter 1,$(HERETIC)),heretic,$(if $(filter 1,$(STRIFE)),strife,doom)))
+# Four games, each an app of its own: MD/DOOM, MD/Hexen, MD/Heretic and
+# MD/Strife. make doom, make hexen, make heretic and make strife build one,
+# plain make all but MD/Strife, which has no release yet, and the other targets
+# go by GAME, which is doom unless you say: make debug GAME=hexen. A game's
+# version is in version-GAME.txt, its UUID in uuid-GAME.txt (not committed) or,
+# before that, in APP_UUID_KEY, HEXEN_APP_UUID_KEY, HERETIC_APP_UUID_KEY or
+# STRIFE_APP_UUID_KEY, and what is built in dist/GAME.
+GAME ?= doom
+export GAME
 UUID_FILE := uuid-$(GAME).txt
 UUID_VAR_doom := APP_UUID_KEY
 UUID_VAR_hexen := HEXEN_APP_UUID_KEY
@@ -38,16 +38,10 @@ build:
 	@echo "Using APP_UUID_KEY: $(APP_UUID_KEY_RESOLVED)"
 	SKIP_VERSION_BUMP=1 ./build.sh pico_w release "$(APP_UUID_KEY_RESOLVED)"
 
-## make build for one of the games, whatever HEXEN, HERETIC and STRIFE are.
+## make build for one of the games, whatever GAME is.
 .PHONY: doom hexen heretic strife
-doom:
-	@$(MAKE) --no-print-directory build HEXEN=0 HERETIC=0 STRIFE=0
-hexen:
-	@$(MAKE) --no-print-directory build HEXEN=1 HERETIC=0 STRIFE=0
-heretic:
-	@$(MAKE) --no-print-directory build HEXEN=0 HERETIC=1 STRIFE=0
-strife:
-	@$(MAKE) --no-print-directory build HEXEN=0 HERETIC=0 STRIFE=1
+doom hexen heretic strife:
+	@$(MAKE) --no-print-directory build GAME=$@
 
 ## Build debug firmware for pico_w, which does bump the version. The UUID as above
 .PHONY: debug
@@ -56,11 +50,8 @@ debug:
 	./build.sh pico_w debug "$(APP_UUID_KEY_RESOLVED)"
 
 ## The SD card data -- level packs and music -- as the release ships it:
-## dist/doom/mddoom-level-packs.zip, or with HEXEN=1
-## dist/hexen/mdhexen-level-packs.zip, or with HERETIC=1
-## dist/heretic/mdheretic-level-packs.zip, or with STRIFE=1
-## dist/strife/mdstrife-level-packs.zip (tools/build_data.sh fetches what
-## it needs). After building the game, which empties its folder.
+## dist/GAME/mdGAME-level-packs.zip (tools/build_data.sh fetches what it
+## needs). After building the game, which empties its folder.
 .PHONY: packs
 packs:
 	tools/build_data.sh

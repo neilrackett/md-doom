@@ -36,9 +36,8 @@ cp "$xpad_inc" "$working_folder/src/inc/xpad.inc"
 # whatever BOOT.BIN was previously generated.
 # FORCE_NO_DMA (1 = force the YM fallback for testing on an STE) is passed
 # as a make command-line variable so it reaches vasm regardless of how the
-# environment forwards into the stcmd container; HEXEN, HERETIC and STRIFE,
-# the game, too.
-STCMD_NO_TTY=1 ST_WORKING_FOLDER=$working_folder stcmd make FORCE_NO_DMA=${FORCE_NO_DMA:-0} HEXEN=${HEXEN:-0} HERETIC=${HERETIC:-0} STRIFE=${STRIFE:-0} $build_type
+# environment forwards into the stcmd container; GAME, too.
+STCMD_NO_TTY=1 ST_WORKING_FOLDER=$working_folder stcmd make FORCE_NO_DMA=${FORCE_NO_DMA:-0} GAME=${GAME:-doom} $build_type
 make_status=$?
 if [ "$make_status" -ne 0 ]; then
     echo "ERROR: m68k make failed (status $make_status)"
