@@ -1,5 +1,31 @@
 # Changelog
 
+## MD/Strife v0.1.0 (2026-12-29)
+
+- The demo of Strife: Quest for the Sigil, as an app of its own, released
+  beside MD/DOOM, MD/Heretic and MD/Hexen with its level packs. It has all
+  three levels, which you go back and forth between, people to talk to,
+  with their voices, an inventory, saved games on the SD card, music and
+  sound effects. See the README.
+
+## v1.1.17 (2026-12-29)
+
+- Nothing in the game has changed. Releases go by MD/DOOM's version, so it
+  has a new one for MD/Strife's arrival.
+- If you build the games yourself, `make debug`, `make packs` and
+  `make emu` now take `GAME=hexen`, `GAME=heretic` or `GAME=strife`.
+  `HEXEN=1` and `HERETIC=1` no longer do anything.
+
+## MD/Hexen v1.0.2 (2026-12-29)
+
+- Nothing you would notice: it shares more of its code with MD/Heretic and
+  MD/Strife. The level packs and saved games you have still work.
+
+## MD/Heretic v1.0.1 (2026-12-29)
+
+- Nothing you would notice: it shares more of its code with MD/Hexen and
+  MD/Strife. The level packs and saved games you have still work.
+
 ## v1.1.16 (2026-12-27)
 
 - Resetting your ST or switching it off while a level was loading could
