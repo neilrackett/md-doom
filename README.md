@@ -1,4 +1,4 @@
-# MD/DOOM, MD/Heretic, MD/Hexen & MD/Strife
+# The MD/DOOM Collection
 
 <img alt="The title screens of MD/DOOM, MD/Heretic, MD/Hexen and MD/Strife" src="desc/hero.webp" width="100%" />
 
