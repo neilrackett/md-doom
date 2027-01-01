@@ -9,7 +9,7 @@
   with its dots, and all 16 colours are put to use.
 - Faces and lettering on the status bar have smoother shades.
 
-## MD/Strife v0.1.1 (2027-01-01)
+## MD/Strife v1.0.0 (2027-01-01)
 
 - The better picture of MD/DOOM v1.1.18 on an ST or STE. The level packs
   and saved games you have still work.
