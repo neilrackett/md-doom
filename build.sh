@@ -113,8 +113,6 @@ else
     sed -i "s/<APP_VERSION>/$VERSION/g" "$DIST/app.json"
 fi
 
-mv "$DIST/$APP_UUID_KEY.uf2" "$DIST/$APP_UUID_KEY-$VERSION.uf2"
-
 # Show the content of the $APP_UUID_KEY.json file
 echo "Content of the $APP_UUID_KEY.json file:"
 mv "$DIST/app.json" "$DIST/$APP_UUID_KEY.json"

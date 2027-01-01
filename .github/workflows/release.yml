@@ -167,14 +167,6 @@ jobs:
         HERETIC_UUID: ${{ secrets.HERETIC_APP_UUID_KEY }}
         STRIFE_UUID: ${{ secrets.STRIFE_APP_UUID_KEY }}
       run: |
-        DOOM_VERSION=$(tr -d '\r\n' < version-doom.txt)
-        HEXEN_VERSION=$(tr -d '\r\n' < version-hexen.txt)
-        HERETIC_VERSION=$(tr -d '\r\n' < version-heretic.txt)
-        STRIFE_VERSION=$(tr -d '\r\n' < version-strife.txt)
-        cp "dist/doom/$DOOM_UUID-$DOOM_VERSION.uf2" "dist/doom/$DOOM_UUID.uf2"
-        cp "dist/hexen/$HEXEN_UUID-$HEXEN_VERSION.uf2" "dist/hexen/$HEXEN_UUID.uf2"
-        cp "dist/heretic/$HERETIC_UUID-$HERETIC_VERSION.uf2" "dist/heretic/$HERETIC_UUID.uf2"
-        cp "dist/strife/$STRIFE_UUID-$STRIFE_VERSION.uf2" "dist/strife/$STRIFE_UUID.uf2"
         gh release upload latest \
           "dist/doom/$DOOM_UUID.uf2" "dist/doom/$DOOM_UUID.json" \
           dist/doom/mddoom-level-packs.zip \
