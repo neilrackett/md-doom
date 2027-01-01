@@ -128,7 +128,7 @@ Build flow (orchestrated by `build.sh`):
 - `make tag` tags HEAD with the contents of `version-doom.txt` and pushes the tag.
 
 ### Tests
-There is no test suite for the firmware. "Verification" is: build succeeds, UF2 boots on hardware, the game plays — plus the serial debug console (`make uart`), where debug builds print a line every 64 frames with the c2p time, the longest frame, the audio interrupt's counters and the per-phase maxima (`md_prof.c`); that line is what every hardware bug so far was diagnosed from, so ask for it. The fused LUT + c2p in `doom_video.c` was checked on the host against a bit-level reference (a random 256-colour frame through a random LUT, compared word for word with a naive planar encoder); repeat that if you touch `doom_c2p_chunks` or `doom_c2p_block`. The 256-colour conversion (`fb_c2p8_rows`, extracted from `fb.c` as it is) was checked on the host word for word against a per-bit planar reference on 20 random frames, and the Falcon palette word for every RGB triple through a C copy of `latch_pal8`'s expansion against `$FF9800`'s format. The mono path (`mono_rows`, `mono_block*`, `wipe_compose_mono`) was checked the same way: every output bit of a random frame through a random PLAYPAL for all five dither modes, and every step of a whole melt, against a per-pixel 640×400 reference that simulates the m68k's chunk reversal and the cart bus's word order. Before any of that, the EmuMD build (next section) plays the game in Hatari on the host. Palette work is measured offline: with `MDDOOM_FRAMEDUMP=DIR` the EmuMD build writes Doom's frames as PLAYPAL indices (`emu/framedump.c`), and `tools/bandpal.py` scores palette schemes on them against the original with an S-CIELAB Delta E (its copy of the old reducer matched a Hatari screenshot pixel for pixel); `tools/palsel.py` does the same for the adaptive selector and the pair matching. The music was checked there by recording a scripted run (`mdfw run --record`): the title's song sounds for its score's 6.86 s and stops, and its level in the 8-bit mix (peaks ~35-58, RMS ~6-12 for E1M1 at the default music volume) leaves the effects room above it. The YM square-wave music before it was lined up the same way, against an offline rendering of its STM file, for tempo and pitch.
+There is no test suite for the firmware. "Verification" is: build succeeds, UF2 boots on hardware, the game plays — plus the serial debug console (`make uart`), where debug builds print a line every 64 frames with the c2p time, the longest frame, the audio interrupt's counters and the per-phase maxima (`md_prof.c`); that line is what every hardware bug so far was diagnosed from, so ask for it. The fused LUT + c2p in `doom_video.c` was checked on the host against a bit-level reference (a random 256-colour frame through a random LUT, compared word for word with a naive planar encoder); repeat that if you touch `doom_c2p_chunks` or `doom_c2p_block`. The 256-colour conversion (`fb_c2p8_rows`, extracted from `fb.c` as it is) was checked on the host word for word against a per-bit planar reference on 20 random frames, and the Falcon palette word for every RGB triple through a C copy of `latch_pal8`'s expansion against `$FF9800`'s format. The mono path (`mono_rows`, `mono_block*`, `wipe_compose_mono`) was checked the same way: every output bit of a random frame through a random PLAYPAL for all five dither modes, and every step of a whole melt, against a per-pixel 640×400 reference that simulates the m68k's chunk reversal and the cart bus's word order. Before any of that, the EmuMD build (next section) plays the game in Hatari on the host. Palette work is measured offline: with `MDDOOM_FRAMEDUMP=DIR` the EmuMD build writes Doom's frames as PLAYPAL indices (`emu/framedump.c`), and `tools/bandpal.py` scores palette schemes on them against the original with an S-CIELAB Delta E (its copy of the old reducer matched a Hatari screenshot pixel for pixel); `tools/palsel.py` does the same for the adaptive selector and the pair matching as they were up to v1.1.17 (k-means, pairs by redmean); for what replaced them, build `doom_video.c` itself for the host with the fb, audio and palette calls stubbed, and feed it the dumped frames in order, as it learns from one to the next. The melt is checked there too, every pixel of every step against a per-pixel reference, and so are the pens the old picture uses, which must not change. The music was checked there by recording a scripted run (`mdfw run --record`): the title's song sounds for its score's 6.86 s and stops, and its level in the 8-bit mix (peaks ~35-58, RMS ~6-12 for E1M1 at the default music volume) leaves the effects room above it. The YM square-wave music before it was lined up the same way, against an offline rendering of its STM file, for tempo and pitch.
 
 ### EmuMD: the game in Hatari, on the host
 [EmuMD](https://github.com/neilrackett/emumd) (the `emu/emumd` submodule; its skill is `emu/emumd/skills/emumd/SKILL.md`) builds the firmware's C and C++ for the host as `build/md-doom.mdfw` and runs it in a patched Hatari, with the real m68k cartridge (`target_firmware.h`, so whatever the last hardware build made) on the cartridge port and `emu/sd` as the microSD card. `make emu` runs it in a window (EmuTOS, which `mdfw hatari` downloads, unless `TOS=` names another image; `MONO=1` for a mono monitor; `RECORD=FILE.avi` records it). `make emu-tt` does the same on Hatari's TT with a colour monitor (no `MONO=`: Hatari's TT mono monitor is TT high, 1280×960, which main.s lets through and nothing draws), with EmuTOS 1.4's 512k image (`emu/emu.mk` downloads it into EmuMD's cache the first time: the 256k one cannot run a TT, and Hatari quietly runs an STE instead). For a check without one:
@@ -387,22 +387,37 @@ The palette is **adaptive**, the only one there is (`adapt_*`); it
 replaced a choice of nine, all removed in v1.0.24: STDOOM's hand-picked
 subset of PLAYPAL indices (Jonas Eschenburg's), a median-cut + k-means
 palette of the whole page, a grey ramp, and the fixed EGA, CGA, C64, ZX
-Spectrum and PICO-8 palettes. It chooses the 16 for each
-frame: a histogram of the frame's PLAYPAL indices (every other pixel of
-every other row), weighted k-means in 2:4:3 weighted RGB starting from the
-last frame's centres (two steps a frame, eight from scratch), each centre
-snapped to the chip's levels (16 a channel, or 8 without DMA sound, i.e. a
-plain ST) with hysteresis so a still picture settles, and a new set only taken if
-it serves the histogram ~6% better than the one on screen (`ADAPT_GATE`:
-offline, pens changed on 22% of frames without it and 7% with it, for 2%
-more error). Pen 0 is held black: it is the border colour. Offline
-(`tools/bandpal.py`, below) it cuts the S-CIELAB error against the
-256-colour original from 7.8 to 3.4 on an STE (7.5 to 6.4 on an ST),
-against STDOOM's subset.
+Spectrum and PICO-8 palettes. It **improves itself as the game goes**
+(`adapt_update`). Each frame the 16 pens are judged as they will be used
+(`adapt_judge`): every colour in the frame's histogram (every other pixel
+of every other row) is drawn in the best mix the pens make (`mix_solve`,
+below), and the error is the sum of theirs by how much of the screen they
+cover. Then one change is tried and kept if the error falls by enough, two
+kinds in turn: all the pens move to where they suit their mixes best
+(weighted least squares in linear light), or the pen that does least goes
+to one of the four colours, of those no pen has, that the screen misses
+most. "Enough" is 4/64 of the error (`ADAPT_GATE`), or 1/64 for a pen
+nothing is drawn in, as moving that changes no colour on screen. From
+scratch or into a melt it makes 40 tries at once. Levels are 16 a channel,
+or 8 without DMA sound, i.e. a plain ST. Pen 0 is held black: it is the
+border colour. A new PLAYPAL page moves each pen as the colour nearest it
+moved (`adapt_tint`), so a hit is red from its first frame. It replaced a
+k-means clustering of the histogram with one least-squares pass after it,
+which on an ST left about a quarter of the pens the same colour as another
+once rounded to its 8 levels. Two things to know before changing it: the
+list of missed colours has to leave out those a pen already has, or idle
+pens have nowhere to go and stay black (the ST settles 20% worse), and
+ideas that only pay off slowly (moving one pen by one level, a longer
+list) make play worse, as the scene changes before they do. Offline
+against STDOOM's subset the old selector had already cut the S-CIELAB
+error against the 256-colour original from 7.8 to 3.4 on an STE
+(`tools/bandpal.py`, below).
 **The status bar gets its own palette** (`s_hud`), as
 the view's moving pens otherwise make it shimmer (offline 3.4 → 2.9 as
-well): rows 168..199 are drawn nearest-pen through a 256-byte table
-(`s_hud_pen`, sharing the c2p block code), and `userfw_hud_irq`, Timer-B
+well): rows 168..199 are drawn in one pen or two half and half, through a
+256-byte table with a pen for the even cells of a checkerboard in the low
+nibble and one for the odd in the high (`s_hud_pen`,
+`doom_c2p_block_bar`), and `userfw_hud_irq`, Timer-B
 in event-count mode armed each VBL for 167 lines, loads the 16 colours
 into registers, spins on the video address counter (`$FF8207`) until the
 shifter has fetched row 167, and writes them with one MOVEM in the
@@ -424,15 +439,17 @@ palette and split flag are latched the same way (`UFW_HUD_NEXT` →
 `UFW_HUD_SHOW`, $77F40..$77F85). That only works if the RP writes
 them in the window between the ack and the next VBL, which
 `fb_wait_blit_ack` now guarantees (see "Direct c2p tearing"). The
-adaptive state costs ~1.2 KB of RAM (the histogram, two palettes'
-state, the bar's table) plus ~0.5 KB more RAM-resident c2p code. Dither modes:
+adaptive state costs ~1.1 KB of RAM (the histogram, two palettes'
+state, the bar's table) plus 228 B of RAM-resident c2p code for the bar.
+Dither modes:
 nearest, 2×2 Bayer, 4×4 Bayer (default), blue noise
 (md-mjpeg's 32×32 void-and-cluster tile, `bluenoise.h`, regenerated by
 `tools/gen_bluenoise.py`; it cannot be a per-cell LUT so it takes a
-per-pixel path with a per-index (nearest, second, level) table), and a
+per-pixel path with a per-index (pen, pen, share) table, and mixes two
+pens rather than three), and a
 checkerboard (`s_checker`, last so the saved numbers keep their
-meaning): a colour is one pen or two half and half, so `best_pair`
-keeps its mix levels to 0, 8 and 16 (`CHECKER_STEP`), and in mono the
+meaning): a colour is one pen or two half and half (`dither_step`, the
+smallest share of the cells a pen can have, is 8 sixteenths), and in mono the
 brightness falls into three steps the same way. Measured
 on hardware the whole LUT + c2p pass takes ~2.1 ms with Bayer and ~3.4 ms
 with blue noise, against the m68k's ~3 ms post-blit slack — blue noise is
@@ -448,23 +465,27 @@ through `main.c`'s first-run path. Never just delete a key from the
 defaults without raising it: the settings library reads back only as
 many stored entries as there are defaults, in stored order, so the keys
 after it would be lost.
-A colour is drawn as a mix of two
-pens, one on some cells and the other on the rest (`t` in 0..16 against
-the cell threshold), and **the pair is chosen by the colour its mix
-really makes** (`best_pair`): the eye averages a dither as light, not as
-0..255 values, so of the pairs among the four nearest pens each gets a
-level from a projection in linear light (and the levels either side),
-the mix is taken back to sRGB (`gamma.h`, from `tools/gen_gamma.py`) and
-compared with the colour by redmean. The old rule (the two nearest pens,
-a projection in sRGB) put every mix between distant pens too light.
-Without a dither it is the nearest pen. The adaptive view's pens are
-then moved to suit mixing (`adapt_refine`, one least-squares pass in
-linear light from the k-means centres, which stay as they were for the
-next frame), and the change gate measures the mixed error too. Offline
-(`tools/palsel.py`, STE, 4×4 Bayer) the view went 2.99 → 2.50 (matching)
-→ 2.28 (refinement); in Hatari, scoring ~920 recorded frames against
-the originals, 3.59 → 2.40. Clustering in OKLab or CIELAB, perceptual
-snapping and count^p weighting were tried and did not help.
+A colour is drawn as a mix of up to three pens, each on its share of the
+4×4 cells, darkest first so that one shade's dots line up with the next's;
+the LUT is per cell, so a third pen costs nothing per pixel. **The mix is
+chosen by the colour it really makes, and by its dots** (`mix_solve`): the
+eye averages a dither as light, not as 0..255 values, so mixing is done in
+linear light and compared with the colour in CIELAB (`gamma.h`, from
+`tools/gen_gamma.py`), and the error counts how far apart the pens are as
+well (`dots_of`), mostly in lightness and a little in hue. Most of the gain
+is there: looking at more pens without counting the dots makes the picture
+worse, and with them it is the better pairs that do it, the third pen being
+worth another 4-7%. The best pair's shares come straight from a projection,
+of 4 candidate pens while palettes are judged and 8 for the table, and each
+other candidate is then tried as the third. Without a dither it is the
+nearest pen. With the palette choosing its pens for these mixes, the error
+over Doom's demos (`doom_video.c` itself built for the host and fed their
+frames in order, S-CIELAB, 4×4 Bayer) went from 2.82 to 2.32 in the view
+on an STE and from 4.68 to 2.91 on an ST, in the bar from 2.52 to 2.44 and
+from 4.28 to 2.57, and still parts of the picture flicker 43% and 64%
+less. By cycle count the palette work went from 7.8 ms a
+frame to 5.4 on an STE, and from 5.3 to 5.1 on an ST; the longest frames,
+when the table is rebuilt, take 10-11 ms as before.
 **The melt wipe** (`doom_video_wipe_begin` / `doom_video_wipe_step`) runs
 in place on the cart FB: the last published frame is already there in
 planar form, so it is the picture that melts, and `fb_chunked_buffer`
@@ -476,12 +497,8 @@ state in `CART_APP_FREE`. Checked on the host word for word against a
 pen-domain reference for both the LUT and blue-noise paths. A step
 measures 1.1 ms at worst on hardware (v0.3.3), inside the m68k's slack;
 the first cut that rewrote every row measured 3.9 ms.
-Pairs are judged by the redmean approximation, the clustering by 2:4:3
-weighted RGB; an STE level's finest bit is bit 3 of the palette nibble,
-not bit 0. The reduction started as the DOOM Accelerator's from
-atarist-stdoom; STDOOM's own
-software path (4-colour mixing weights searched offline in `palette-opt`,
-`mix_weights_lorez`) is the next quality step if wanted.
+An STE level's finest bit is bit 3 of the palette nibble, not bit 0. The
+reduction started as the DOOM Accelerator's from atarist-stdoom.
 
 **Mono (ST high res).** When `fb_st_mono()` says so, `rebuild()` builds a
 different table and the publish writes a different layout; no palette
@@ -834,11 +851,10 @@ revisited in order of visible payoff.
   title (`F_Ticker`). A separate title pack that occupies the window
   while no level is loaded would bring them back, along with the demo
   loop.
-- **Palette quality.** The reducer dithers between the two nearest of 16
-  colours. STDOOM's software path mixes up to four with weights searched
-  offline (`palette-opt`, `mix_weights_lorez` in `atari_c2p.c`); porting
-  those tables gives smoother gradients. The
-  adaptive source took most of the remaining gain; `tools/bandpal.py`
+- **Palette quality.** On an ST an exhaustive search, every colour for
+  every pen until nothing helps, still finds palettes ~15% better than
+  `adapt_update` settles on, for thousands of times the work. Mixes of
+  four pens were not tried. `tools/bandpal.py`
   measured what raster palette splits would add on top (STE, 4×4 Bayer,
   S-CIELAB): a status-bar palette of its own 3.4 → 2.9 (and it stops the
   bar shimmering as the view's pens move), 24-row bands 2.6, 8-row bands

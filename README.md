@@ -184,7 +184,7 @@ The sticks are proportional, and the gamepad rumbles when you fire, land a punch
 
 ### Colours and dithering
 
-On an ST or STE the palette is adaptive: it picks the 16 colours for each frame from what is on screen. Dark corridors get dark shades and brown rooms get browns, so there is less dither and less colour cast than with a fixed palette. The status bar gets 16 colours of its own as well, switched in part-way down the screen.
+On an ST or STE the palette is adaptive: it picks the 16 colours for each frame from what is on screen. Dark corridors get dark shades and brown rooms get browns, so there is less dither and less colour cast than with a fixed palette. Shades in between are mixed from up to three of them. The status bar gets 16 colours of its own as well, switched in part-way down the screen.
 
 Keypad \* cycles through the dither options, and your choice is remembered: nearest colour, 2×2 Bayer, 4×4 Bayer (default), blue noise, and checkerboard (each colour is one of the 16, or two of them half and half, nothing in between).
 

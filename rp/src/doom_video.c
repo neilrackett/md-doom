@@ -12,9 +12,8 @@
  *     screen (the adaptive palette, below), snapped to what the ST can
  *     display, and build s_lut[16][256] -- for each of the 16 dither
  *     cells, the pen every PLAYPAL index maps to. A dithered index is
- *     drawn as one pen on some cells and another on the rest, the split
- *     decided by its mix level (t in 0..16) against the cell's
- *     threshold (see best_pair).
+ *     drawn in up to three pens, each on its share of the cells (see
+ *     mix_solve).
  *
  *  2. Per frame: doom_video_publish() walks fb_chunked_buffer 16 pixels
  *     at a time, maps each pixel through the LUT for its cell, and packs
@@ -35,7 +34,7 @@
 
 #include "audio.h"
 #include "bluenoise.h" /* 32x32 threshold tile, 16 levels, in flash */
-#include "gamma.h"     /* sRGB <-> linear light, in flash          */
+#include "gamma.h"     /* sRGB to light, light to CIELAB, in flash */
 #include "cart_shared.h"
 #include "debug.h"
 #include "fb.h"
@@ -67,10 +66,10 @@ static union {
 } s_lut __attribute__((aligned(4)));
 
 /* For the blue-noise mode, which cannot be a per-cell LUT (1024 cells):
- * per index, nearest pen (bits 0..3), second pen (bits 4..7) and the
- * 0..16 mix level (bits 8..12); a pixel takes the second pen where the
- * level beats the tile's threshold. In ST high res, the index's
- * brightness level 0..16 alone. */
+ * per index, one pen (bits 0..3), another (bits 4..7) and the second's
+ * share 0..16 (bits 8..12); a pixel takes the second pen where the share
+ * beats the tile's threshold. In ST high res, the index's brightness
+ * level 0..16 alone. */
 static uint16_t s_pair[256];
 
 static uint32_t s_convert_us;
@@ -84,87 +83,251 @@ static uint32_t s_convert_us;
 /* ------------------------------------------------------------------ */
 /* Colour helpers                                                      */
 
-/* Perceptual distance, the "redmean" approximation: green-weighted and
- * red-adjusted so skies and browns pick sensible neighbours. */
-static long color_dist(int r1, int g1, int b1, int r2, int g2, int b2) {
-  long rmean = ((long)r1 + (long)r2) / 2;
-  long dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
-  return (((512 + rmean) * dr * dr) >> 8) + 4 * dg * dg +
-         (((767 - rmean) * db * db) >> 8);
+/* Colours are compared in CIELAB, in sixteenths of a unit, and mixed as
+ * light: a dither is pens side by side, and the eye averages them as
+ * light, not as 0..255 values (half black and half white looks like sRGB
+ * 188, not 128). Light here is X, Y and Z against white's, 0..16380, as
+ * CIELAB starts from those and they mix as red, green and blue do. */
+typedef struct {
+  uint8_t n;          /* how many: pens of the same colour count once */
+  uint8_t id[16];     /* each one's pen, darkest first                */
+  int16_t xyz[16][3]; /* and its colour as light                      */
+  int16_t lab[16][3]; /* and in CIELAB                                */
+} pens_t;
+
+/* What a colour is drawn in: up to three of a pens_t's entries, darkest
+ * first, and how many sixteenths of the cells each has. */
+typedef struct {
+  uint8_t p[3], n[3];
+} mix_t;
+
+/* Most of the palette work is here, for every colour on screen and every
+ * palette tried: worth the speed, though not that of inlining lab_of and
+ * dots_of, which is 1% for 570 bytes of flash. */
+#pragma GCC push_options
+#pragma GCC optimize("O2")
+
+static inline __attribute__((always_inline)) int32_t sq(int32_t v) { return v * v; }
+
+static void light_of(const uint8_t *rgb, int16_t *xyz) {
+  static const uint16_t part[3][3] = {{1777, 1541, 778}, {871, 2929, 296}, {73, 448, 3575}};
+  for (unsigned z = 0; z < 3u; z++) {
+    xyz[z] = (int16_t)((gamma_lin[rgb[0]] * part[z][0] + gamma_lin[rgb[1]] * part[z][1] +
+                        gamma_lin[rgb[2]] * part[z][2]) >> 10);
+  }
 }
 
-/* The pens to draw colour c with, as s_pair holds them: one pen (bits
- * 0..3), another (4..7) and the 0..16 mix level (8..12), the second pen
- * taking the cells whose threshold the level beats.
- *
- * A dither is two pens side by side and the eye averages them as light,
- * not as 0..255 values (half black and half white looks like sRGB 188,
- * not 128), so a pair is judged by the colour its mix really makes: of
- * the pairs among the four nearest pens, the level from a projection in
- * linear light (and the levels either side), the mix taken back to sRGB
- * and compared with c by redmean; the nearest pen alone is the baseline.
- * Offline against the original frames (S-CIELAB, STE, 4x4 Bayer) this
- * took the error from 2.99 to 2.50 against the two nearest pens and a
- * projection in sRGB, which places every mix between distant pens too
- * light. Without a dither it is simply the nearest pen. The checkerboard
- * can only mix half and half, so there the levels are 0, 8 and 16. */
-#define PAIR_CANDS 4
-#define CHECKER_STEP 8 /* the checkerboard's levels: 0, 8, 16 */
+/* CIELAB of a mix: `v` is sixteen cells' worth of light. */
+static inline __attribute__((always_inline)) int32_t lab_root(int32_t v) {
+  return lab_f[v < 16384 ? v >> 6 : v < 65536 ? 192 + (v >> 8) : 384 + (v >> 10)];
+}
 
-static uint16_t best_pair(const uint8_t *c, const uint8_t (*rgb)[3], const uint16_t (*lin)[3],
-                          int n, bool dither) {
-  uint8_t cand[PAIR_CANDS];
-  long cd[PAIR_CANDS];
-  int nc = 0;
-  for (int k = 0; k < n; k++) {
-    const long d = color_dist(c[0], c[1], c[2], rgb[k][0], rgb[k][1], rgb[k][2]);
-    int j = nc < PAIR_CANDS ? nc++ : PAIR_CANDS;
-    while (j > 0 && cd[j - 1] > d) {
-      if (j < PAIR_CANDS) {
-        cd[j] = cd[j - 1];
-        cand[j] = cand[j - 1];
-      }
-      j--;
+static void __attribute__((noinline)) lab_of(const int32_t *v, int16_t *lab) {
+  const int32_t fx = lab_root(v[0]), fy = lab_root(v[1]), fz = lab_root(v[2]);
+  lab[0] = (int16_t)((fy * 29) >> 7);
+  lab[1] = (int16_t)(((fx - fy) * 125) >> 7);
+  lab[2] = (int16_t)(((fy - fz) * 25) >> 6);
+}
+
+static inline __attribute__((always_inline)) int32_t lab_dist(const int16_t *a, const int16_t *b) {
+  return sq(a[0] - b[0]) + sq(a[1] - b[1]) + sq(a[2] - b[2]);
+}
+
+static void lab_of_flat(const int16_t *xyz, int16_t *lab) {
+  const int32_t v[3] = {xyz[0] * 16, xyz[1] * 16, xyz[2] * 16};
+  lab_of(v, lab);
+}
+
+static void pens_set(pens_t *o, const uint8_t (*rgb)[3]) {
+  unsigned n = 0;
+  for (unsigned k = 0; k < 16u; k++) {
+    unsigned j = 0;
+    while (j < n && memcmp(rgb[o->id[j]], rgb[k], 3)) j++;
+    if (j < n) continue;
+    int16_t xyz[3];
+    light_of(rgb[k], xyz);
+    for (j = n++; j > 0 && o->xyz[j - 1][1] > xyz[1]; j--) {
+      o->id[j] = o->id[j - 1];
+      memcpy(o->xyz[j], o->xyz[j - 1], sizeof(xyz));
     }
-    if (j < PAIR_CANDS) {
-      cd[j] = d;
-      cand[j] = (uint8_t)k;
-    }
+    o->id[j] = (uint8_t)k;
+    memcpy(o->xyz[j], xyz, sizeof(xyz));
   }
-  unsigned a = cand[0], b = cand[0], t = 0;
-  if (!dither) return (uint16_t)(a | (a << 4));
-  long best = cd[0];
-  const int32_t q = (s_dither == DOOM_VIDEO_DITHER_CHECKER) ? CHECKER_STEP : 1;
-  const int32_t cl[3] = {gamma_lin[c[0]], gamma_lin[c[1]], gamma_lin[c[2]]};
+  o->n = (uint8_t)n;
+  for (unsigned j = 0; j < n; j++) lab_of_flat(o->xyz[j], o->lab[j]);
+}
+
+/* How much the dots show where pens a and b are side by side: their
+ * difference in lightness around the colour they stand for (`slope`, how
+ * fast lightness climbs with light there), and a little of their
+ * difference in hue, which the eye blurs sooner. */
+#define DOTS_LIGHT 58 /* in 256ths of the error of a flat colour that far out */
+#define DOTS_HUE 38
+
+static int32_t __attribute__((noinline)) dots_of(const pens_t *o, unsigned a, unsigned b, int32_t slope) {
+  const int32_t dl = ((o->xyz[a][1] - o->xyz[b][1]) * slope) >> 12;
+  const int32_t dh = sq(o->lab[a][1] - o->lab[b][1]) + sq(o->lab[a][2] - o->lab[b][2]);
+  return ((sq(dl) >> 8) * DOTS_LIGHT + (dh >> 8) * DOTS_HUE) >> 4;
+}
+
+static inline int32_t dots_slope(int32_t y) {
+  const int32_t f = lab_root(y * 16) >> 3;
+  return f < 212 ? 3609 : 162200000 / (f * f); /* CIELAB is a straight line in the dark */
+}
+
+/* A share of the cells in sixteenths, to one the dither can draw. */
+static inline int32_t share_round(int32_t t, int step) {
+  return step > 1 ? (t + step / 2) / step * step : t;
+}
+
+/* n/d in sixteenths, rounded, for 0 < n < d. */
+static inline int32_t share_of(int32_t n, int32_t d, int step) {
+  const int32_t t = d < (1 << 26) ? n * 32 / d : (n >> 6) * 32 / (d >> 6);
+  return share_round((t + 1) >> 1, step);
+}
+
+/* n/d in 1/1024, for |n| < 8d. */
+static inline int32_t ratio_of(int32_t n, int32_t d) {
+  if (d >= (1 << 20)) return n / (d >> 10);
+  return d < (1 << 18) ? n * 1024 / d : n * 256 / d * 4;
+}
+
+#define MIX_CANDS 8 /* the pens nearest the colour, to make a mix of three from */
+#define MIX_CANDS_PAIR 4 /* or of two */
+
+/* The mix to draw `rgb` in, and how far it is from it: CIELAB distance
+ * squared, x 256, plus the dots. A mix of distant pens can make nearly
+ * any colour, so it has to be worth the dots it is made with; without
+ * them in the sum, looking at more pens makes the picture worse.
+ *
+ * The best pair first. Its shares are where the colour falls on the line
+ * between its two pens, in light; what is off the line is the error.
+ * With `three`, each other pen is then tried against what the best pair
+ * leaves, and takes its share from both.
+ *
+ * `step` is the smallest share the dither can draw, in sixteenths, or 0
+ * for none: then it is the nearest pen. */
+static int32_t mix_solve(const pens_t *o, const uint8_t *rgb, int step, bool three, mix_t *m) {
+  int16_t xyz[3], lab[3];
+  light_of(rgb, xyz);
+  lab_of_flat(xyz, lab);
+
+  const int most = three ? MIX_CANDS : MIX_CANDS_PAIR;
+  uint8_t cand[MIX_CANDS];
+  int32_t dist[MIX_CANDS];
+  int nc = 0;
+  for (unsigned k = 0; k < o->n; k++) {
+    const int32_t d = lab_dist(o->lab[k], lab);
+    int j;
+    if (nc < most) j = nc++;
+    else if (d < dist[most - 1]) j = most - 1;
+    else continue;
+    for (; j > 0 && dist[j - 1] > d; j--) {
+      dist[j] = dist[j - 1];
+      cand[j] = cand[j - 1];
+    }
+    dist[j] = d;
+    cand[j] = (uint8_t)k;
+  }
+  int32_t best = dist[0];
+  m->p[0] = m->p[1] = m->p[2] = cand[0];
+  m->n[0] = 16;
+  m->n[1] = m->n[2] = 0;
+  if (!step || !best) return best;
+
+  const int32_t slope = dots_slope(xyz[1]);
+  int32_t e[MIX_CANDS][3], ee[MIX_CANDS]; /* each pen from the colour, in light; squared */
+  for (int i = 0; i < nc; i++) {
+    for (int z = 0; z < 3; z++) e[i][z] = o->xyz[cand[i]][z] - xyz[z];
+    ee[i] = sq(e[i][0]) + sq(e[i][1]) + sq(e[i][2]);
+  }
+  int bi = -1, bj = -1;
   for (int i = 0; i < nc; i++) {
     for (int j = i + 1; j < nc; j++) {
-      const uint16_t *la = lin[cand[i]], *lb = lin[cand[j]];
-      int32_t v[3], num = 0, den = 0;
-      for (int ch = 0; ch < 3; ch++) {
-        v[ch] = (int32_t)lb[ch] - (int32_t)la[ch];
-        num += (cl[ch] - (int32_t)la[ch]) * v[ch];
-        den += v[ch] * v[ch];
-      }
-      if (den <= 0) continue;
-      int32_t t0 = num <= 0 ? 0 : (num * 16 + den / 2) / den;
-      if (t0 > 16) t0 = 16;
-      t0 = (t0 + q / 2) / q * q;
-      for (int32_t tt = t0 - q; tt <= t0 + q; tt += q) {
-        if (tt < 0 || tt > 16) continue;
-        uint8_t m[3];
-        for (int ch = 0; ch < 3; ch++) m[ch] = gamma_srgb[(la[ch] + (v[ch] * tt) / 16) >> 2];
-        const long e = color_dist(c[0], c[1], c[2], m[0], m[1], m[2]);
-        if (e < best) {
-          best = e;
-          a = cand[i];
-          b = cand[j];
-          t = (unsigned)tt;
-        }
-      }
+      const int32_t ij = e[i][0] * e[j][0] + e[i][1] * e[j][1] + e[i][2] * e[j][2];
+      const int32_t num = ee[i] - ij, den = num + ee[j] - ij;
+      if (num <= 0 || num >= den) continue; /* not between them */
+      const int32_t t = share_of(num, den, step);
+      if (t <= 0 || t >= 16) continue;
+      const unsigned a = cand[i], b = cand[j];
+      const int32_t dots = (dots_of(o, a, b, slope) * (t * (16 - t))) >> 4;
+      if (dots >= best) continue;
+      int32_t v[3];
+      int16_t l[3];
+      for (int z = 0; z < 3; z++) v[z] = o->xyz[a][z] * (16 - t) + o->xyz[b][z] * t;
+      lab_of(v, l);
+      const int32_t err = dots + lab_dist(l, lab);
+      if (err >= best) continue;
+      best = err;
+      bi = i;
+      bj = j;
+      m->p[0] = (uint8_t)a;
+      m->p[1] = (uint8_t)b;
+      m->n[0] = (uint8_t)(16 - t);
+      m->n[1] = (uint8_t)t;
     }
   }
-  return (uint16_t)(a | (b << 4) | (t << 8));
+
+  if (three && bi >= 0) {
+    const unsigned a = m->p[0], b = m->p[1];
+    const int32_t *ea = e[bi];
+    int32_t u[3]; /* from a to b */
+    for (int z = 0; z < 3; z++) u[z] = e[bj][z] - ea[z];
+    const int32_t uu = sq(u[0]) + sq(u[1]) + sq(u[2]);
+    const int32_t at = ratio_of(-(ea[0] * u[0] + ea[1] * u[1] + ea[2] * u[2]), uu); /* the colour along it */
+    const int32_t dots_ab = dots_of(o, a, b, slope);
+    for (int k = 0; uu >= 256 && k < nc; k++) {
+      if (k == bi || k == bj) continue;
+      int32_t v[3]; /* from a to the third pen */
+      for (int z = 0; z < 3; z++) v[z] = e[k][z] - ea[z];
+      const int32_t uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+      if ((uv < 0 ? -uv : uv) >> 3 >= uu) continue;
+      const int32_t along = ratio_of(uv, uu);
+      /* Off the line, the third pen alone has to make up the colour. */
+      int32_t den = 0, num = 0;
+      for (int z = 0; z < 3; z++) {
+        const int32_t pen = v[z] - ((u[z] * along) >> 10);
+        den += sq(pen);
+        num += pen * (-ea[z] - ((u[z] * at) >> 10));
+      }
+      if (num <= 0 || num >= den) continue;
+      const int32_t t = share_of(num, den, step);
+      if (t <= 0) continue;
+      const int32_t s = share_round((at * 16 - t * along + 512) >> 10, step);
+      const int32_t r = 16 - s - t;
+      if (s <= 0 || r <= 0) continue;
+      const unsigned c = cand[k];
+      const int32_t dots = (dots_ab * (r * s) + dots_of(o, a, c, slope) * (r * t) +
+                            dots_of(o, b, c, slope) * (s * t)) >> 4;
+      if (dots >= best) continue;
+      int16_t l[3];
+      for (int z = 0; z < 3; z++) v[z] = o->xyz[a][z] * r + o->xyz[b][z] * s + o->xyz[c][z] * t;
+      lab_of(v, l);
+      const int32_t err = dots + lab_dist(l, lab);
+      if (err >= best) continue;
+      best = err;
+      m->p[2] = (uint8_t)c;
+      m->n[0] = (uint8_t)r;
+      m->n[1] = (uint8_t)s;
+      m->n[2] = (uint8_t)t;
+    }
+  }
+
+  /* Darkest first, so that one shade's dots line up with the next's. */
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = 0; i < 2; i++) {
+      if (!m->n[i + 1] || m->p[i] < m->p[i + 1]) continue;
+      const uint8_t p = m->p[i], n = m->n[i];
+      m->p[i] = m->p[i + 1];
+      m->n[i] = m->n[i + 1];
+      m->p[i + 1] = p;
+      m->n[i + 1] = n;
+    }
+  }
+  return best;
 }
+
+#pragma GCC pop_options
 
 /* ------------------------------------------------------------------ */
 /* Dither thresholds                                                   */
@@ -173,7 +336,7 @@ static const uint8_t s_bayer4[16] = {0, 8,  2,  10, 12, 4,  14, 6,
                                      3, 11, 1,  9,  15, 7,  13, 5};
 static const uint8_t s_bayer2[4] = {2, 10, 14, 6}; /* scaled to 0..15 */
 /* The checkerboard: a colour is one pen, or two pens half and half,
- * nothing in between (levels 0, 8 and 16; best_pair keeps to those). */
+ * nothing in between (shares of 0, 8 and 16: see dither_step). */
 static const uint8_t s_checker[2] = {3, 11};
 
 static uint8_t dither_threshold(doom_video_dither_t mode, uint8_t cell) {
@@ -187,64 +350,99 @@ static uint8_t dither_threshold(doom_video_dither_t mode, uint8_t cell) {
   }
 }
 
+/* The smallest share of the cells a pen can have, in sixteenths; 0 for
+ * no dither at all. */
+static int dither_step(void) {
+  switch (s_dither) {
+    case DOOM_VIDEO_DITHER_NEAREST: return 0;
+    case DOOM_VIDEO_DITHER_BAYER2: return 4;
+    case DOOM_VIDEO_DITHER_CHECKER: return 8;
+    default: return 1;
+  }
+}
+
+/* The status bar's: one pen, or two half and half (see s_hud_pen). */
+static int bar_step(void) { return s_dither == DOOM_VIDEO_DITHER_NEAREST ? 0 : 8; }
+
 /* ------------------------------------------------------------------ */
 /* Adaptive palette: 16 pens for each frame                            */
 
 /* A fixed set of 16 for the whole of PLAYPAL spends pens on colours that
- * are not on screen. These are chosen for the frame being shown: a
- * histogram of the PLAYPAL indices in it, clustered into 16 by weighted
- * k-means, each centre snapped to a colour the shifter can show (16
- * levels a channel on an STE, 8 on an ST, told apart by DMA sound).
- * Measured offline against the original 256-colour frames
- * (tools/bandpal.py), it more than halves the error of STDOOM's
- * hand-picked subset, the fixed set this replaced, on an STE.
+ * are not on screen. These are chosen for the frame being shown, from the
+ * colours the shifter can show (16 levels a channel on an STE, 8 on an
+ * ST, told apart by DMA sound).
  *
- * Pens chosen afresh every frame would shimmer, so a frame starts from
- * the last one's centres and takes ADAPT_ITERS k-means steps, and a
- * channel only moves to another level once its centre is ADAPT_STICKY
- * sixteenths of a level past the halfway mark. A still picture settles
- * and stays put.
+ * The palette improves itself as the game goes. Each frame it is judged
+ * as it will be used: every colour on screen is drawn in the best mix
+ * the pens make (mix_solve), and the error is the sum of theirs, counted
+ * by how much of the screen they cover. Then one change is tried, and
+ * kept if the error falls by enough:
+ *
+ *  - every pen moves to where it would suit the mixes it is part of
+ *    best, or
+ *  - the pen that does least goes to a colour no pen has and the screen
+ *    misses most.
+ *
+ * "Enough" is ADAPT_GATE, so that a still picture settles and a moving
+ * one does not shimmer; a pen nothing is drawn in can move for less, as
+ * nothing on screen changes colour with it. Starting from nothing, or
+ * into a melt, ADAPT_COLD_TRIES changes are tried at once.
+ *
+ * A new PLAYPAL page (a hit's red, a pick-up's gold) takes the pens with
+ * it: see adapt_tint.
  *
  * The status bar gets a palette of its own (the "split", see
  * CART_SPLIT_OFFSET): the view's pens move with the view, and the bar,
- * sharing them, would shimmer. Its rows are
- * drawn nearest-pen through s_hud_pen, as 16 pens chosen for a few
- * dozen flat colours leave nothing worth dithering, and a second 4 KB
+ * sharing them, would shimmer. Its rows are drawn through s_hud_pen, in
+ * one pen or two half and half, which 256 bytes can hold: 16 pens chosen
+ * for a few dozen flat colours leave little to dither, and a second 4 KB
  * LUT is more RAM than the bar deserves.
  *
  * Pen 0 stays black in both: it is also the colour of the border all
  * round the picture, which must not change with the frame, and Doom
  * always has black on screen anyway.
  *
- * Distances are 2 dR^2 + 4 dG^2 + 3 dB^2, which the offline test found
- * as good as CIELAB here at a fraction of the cost. Centres are kept in
- * sixteenths so the hysteresis has something to work with, and the
- * histogram samples every other pixel of every other row. */
+ * The histogram samples every other pixel of every other row. */
 
-#define ADAPT_ITERS 2      /* k-means steps a frame, from the last frame's */
-#define ADAPT_COLD_ITERS 8 /* from scratch, or into a melt                 */
-#define ADAPT_STICKY 5     /* sixteenths of a level past halfway to move   */
-#define ADAPT_BLACK 1u     /* pen 0, never moved                           */
+#define ADAPT_TRIES 1       /* changes tried a frame                       */
+#define ADAPT_COLD_TRIES 40 /* from scratch, or into a melt                */
+#define ADAPT_GATE 4        /* better by this many 64ths to be taken...    */
+#define ADAPT_GATE_IDLE 1   /* ...or this many, moving a pen not in use    */
+#define ADAPT_MISSED 4      /* colours to send the pen that does least to  */
+#define ADAPT_PULL 3        /* how close to its colours a pen stays        */
+#define ADAPT_BLACK 1u      /* pen 0, never moved                          */
 #define SPLIT_ROW CART_SPLIT_LINE
 
 /* One palette's worth: the view's, and with the split the bar's. */
 typedef struct {
-  int16_t cen[16][3]; /* centres, RGB in sixteenths                   */
-  uint8_t lvl[16][3]; /* the level each channel is snapped to         */
-  uint8_t lvl_max;    /* 15 (STE) or 7 (ST); 0 = nothing chosen yet    */
-  uint8_t rgb[16][3]; /* the pens as the shifter shows them           */
-  uint16_t st[16];    /* and as palette words                         */
+  uint8_t lvl[16][3];  /* the level of each channel                    */
+  uint8_t lvl_max;     /* 15 (STE) or 7 (ST); 0 = nothing chosen yet    */
+  uint8_t rgb[16][3];  /* the pens as the shifter shows them           */
+  uint16_t st[16];     /* and as palette words                         */
+  uint8_t page[16][3]; /* and before rounding to a level (adapt_tint)   */
+  uint8_t turn;        /* counts the changes tried                     */
+  bool tinted;         /* moved by a new page since the last frame     */
 } adapt_t;
+
+/* How a set of pens serves the histogram, and what would better it. */
+typedef struct {
+  uint64_t err;
+  uint8_t ideal[16][3];          /* the levels that suit each pen's mixes best */
+  uint8_t spare;                 /* the pen that does least; 0 = none can move */
+  bool idle;                     /* and it does nothing                        */
+  uint16_t missed[ADAPT_MISSED]; /* levels no pen has, 0xRGB, worst missed
+                                  * first; 0 = no more                         */
+} judge_t;
 
 static adapt_t s_view, s_hud;
 static uint16_t s_hist[256];  /* one region's histogram at a time         */
 static bool s_lut_dirty;      /* the page changed under the view's pens   */
 static bool s_hud_dirty;      /* or under the bar's                       */
-static uint16_t s_frozen;     /* view pens k-means may not move (a melt)  */
-static uint16_t s_view_used;  /* view pens the last frame used            */
 static bool s_status_bar;     /* the game says the bar is on screen       */
 static bool s_split;          /* and this frame has its own palette for it */
-static uint8_t s_hud_pen[256]; /* PLAYPAL index -> the bar's nearest pen   */
+/* PLAYPAL index -> the bar's pen on the even cells of a checkerboard
+ * (bits 0..3) and on the odd ones (bits 4..7) */
+static uint8_t s_hud_pen[256];
 
 static void adapt_histogram(unsigned y0, unsigned y1) {
   memset(s_hist, 0, sizeof(s_hist));
@@ -254,208 +452,161 @@ static void adapt_histogram(unsigned y0, unsigned y1) {
   }
 }
 
-static int32_t adapt_dist(const int16_t *c, const uint8_t *rgb) {
-  const int32_t dr = ((int32_t)rgb[0] << 4) - c[0];
-  const int32_t dg = ((int32_t)rgb[1] << 4) - c[1];
-  const int32_t db = ((int32_t)rgb[2] << 4) - c[2];
-  return 2 * dr * dr + 4 * dg * dg + 3 * db * db;
-}
-
-/* Put each centre not in `live` on the colour the live ones serve
- * worst, weighted by how much of the screen it covers, one at a time:
- * with none live it is a farthest-point start from the commonest. */
-static void adapt_reseed(adapt_t *a, uint16_t live) {
-  for (unsigned k = 0; k < 16u; k++) {
-    if (live & (1u << k)) continue;
-    uint64_t best = 0;
-    int bi = -1;
-    for (unsigned i = 0; i < 256u; i++) {
-      if (!s_hist[i]) continue;
-      uint32_t d = live ? UINT32_MAX : 1u;
-      for (unsigned j = 0; j < 16u; j++) {
-        if (!(live & (1u << j))) continue;
-        const uint32_t dj = (uint32_t)adapt_dist(a->cen[j], &s_playpal[i * 3u]);
-        if (dj < d) d = dj;
-      }
-      const uint64_t score = (uint64_t)d * s_hist[i];
-      if (bi < 0 || score > best) {
-        best = score;
-        bi = (int)i;
-      }
-    }
-    if (bi < 0) return; /* nothing on screen */
-    for (unsigned ch = 0; ch < 3u; ch++) a->cen[k][ch] = (int16_t)(s_playpal[bi * 3 + (int)ch] << 4);
-    live |= (uint16_t)(1u << k);
-  }
-}
-
-/* One k-means step over the histogram. Frozen centres take colours but
- * do not move; a centre left with none is re-seeded. */
-static void adapt_step(adapt_t *a, uint16_t frozen) {
-  int32_t sum[16][3];
-  uint32_t cnt[16];
-  memset(sum, 0, sizeof(sum));
-  memset(cnt, 0, sizeof(cnt));
-  for (unsigned i = 0; i < 256u; i++) {
-    const uint32_t w = s_hist[i];
-    if (!w) continue;
-    const uint8_t *c = &s_playpal[i * 3u];
-    int32_t best = INT32_MAX;
-    unsigned bk = 0;
-    for (unsigned k = 0; k < 16u; k++) {
-      const int32_t d = adapt_dist(a->cen[k], c);
-      if (d < best) {
-        best = d;
-        bk = k;
-      }
-    }
-    for (unsigned ch = 0; ch < 3u; ch++) sum[bk][ch] += (int32_t)(w * c[ch]);
-    cnt[bk] += w;
-  }
-  uint16_t live = frozen;
-  for (unsigned k = 0; k < 16u; k++) {
-    if (!cnt[k]) continue;
-    live |= (uint16_t)(1u << k);
-    if (frozen & (1u << k)) continue;
-    for (unsigned ch = 0; ch < 3u; ch++) {
-      a->cen[k][ch] = (int16_t)((sum[k][ch] * 16 + (int32_t)(cnt[k] / 2u)) / (int32_t)cnt[k]);
-    }
-  }
-  if (live != 0xFFFFu) adapt_reseed(a, live);
-}
-
-/* Level -> displayed channel value / palette nibble, for 15 or 7 levels. */
+/* Level -> displayed channel value, for 15 or 7 levels, and back. */
 static uint8_t level_value(unsigned l, unsigned max) {
   return (uint8_t)(max == 15u ? l * 17u : (l * 255u + 3u) / 7u);
 }
 
-/* Pens with these levels, as shown and in linear light. */
-static void level_pens(const uint8_t lvl[16][3], unsigned max, uint8_t rgb[16][3], uint16_t lin[16][3]) {
+static uint8_t level_near(unsigned v, unsigned max) { return (uint8_t)((v * max + 127u) / 255u); }
+
+static unsigned level_key(const uint8_t *l) { return ((unsigned)l[0] << 8) | ((unsigned)l[1] << 4) | l[2]; }
+
+/* A colour drawn with error `err` by pens that do not have it: on to the
+ * list of those most missed, if it is worse than one there. */
+static void judge_missed(judge_t *j, uint32_t *errs, const uint8_t (*lvl)[3], const uint8_t *want, uint32_t err) {
+  const unsigned key = level_key(want);
   for (unsigned k = 0; k < 16u; k++) {
-    for (unsigned ch = 0; ch < 3u; ch++) {
-      rgb[k][ch] = level_value(lvl[k][ch], max);
-      lin[k][ch] = gamma_lin[rgb[k][ch]];
-    }
+    if (level_key(lvl[k]) == key) return;
   }
+  /* Colours that round to the same levels count together. */
+  unsigned i = 0;
+  while (i < ADAPT_MISSED - 1u && j->missed[i] != key) i++;
+  if (j->missed[i] == key) err += errs[i];
+  else if (err <= errs[i]) return;
+  for (; i > 0 && errs[i - 1u] < err; i--) {
+    errs[i] = errs[i - 1u];
+    j->missed[i] = j->missed[i - 1u];
+  }
+  errs[i] = err;
+  j->missed[i] = (uint16_t)key;
 }
 
-/* The colour index i's pair (best_pair) makes, in sRGB. */
-static void pair_mix(uint16_t v, const uint16_t (*lin)[3], uint8_t *m) {
-  const uint16_t *la = lin[v & 15u], *lb = lin[(v >> 4) & 15u];
-  const int32_t t = v >> 8;
-  for (int ch = 0; ch < 3; ch++) {
-    m[ch] = gamma_srgb[(la[ch] + (((int32_t)lb[ch] - (int32_t)la[ch]) * t) / 16) >> 2];
-  }
-}
-
-/* How badly pens with these levels serve the histogram, weighted by
- * count: each colour's distance to its nearest pen, or with `mix` to
- * the mix of its best pair, which is how it will be drawn. */
-static uint64_t adapt_error(const uint8_t lvl[16][3], unsigned max, bool mix) {
+/* Judge pens with these levels; `frozen` ones are not to be moved.
+ *
+ * Each pen's ideal is a weighted least-squares fit in linear light: what
+ * would bring the mixes it is in closest to their colours, the other
+ * pens held, and with ADAPT_PULL the pen itself as well, or pens would
+ * drift apart to where they reach more colours with bigger dots. */
+static void adapt_judge(judge_t *j, const uint8_t (*lvl)[3], unsigned max, uint16_t frozen, int step) {
   uint8_t rgb[16][3];
-  uint16_t lin[16][3];
-  level_pens(lvl, max, rgb, lin);
-  uint64_t err = 0;
-  for (unsigned i = 0; i < 256u; i++) {
-    if (!s_hist[i]) continue;
-    const uint8_t *c = &s_playpal[i * 3u];
-    uint8_t m[3];
-    pair_mix(best_pair(c, (const uint8_t(*)[3])rgb, (const uint16_t(*)[3])lin, 16, mix),
-             (const uint16_t(*)[3])lin, m);
-    err += (uint64_t)color_dist(c[0], c[1], c[2], m[0], m[1], m[2]) * s_hist[i];
-  }
-  return err;
-}
-
-/* k-means puts each pen at the middle of its colours, which is right for
- * drawing every colour in its nearest pen; drawn in mixes of two, the
- * pens do better as the ends the mixes are made from. One pass: each
- * colour takes its best pair and level against the pens as they stand
- * (the centres, snapped), and each pen moves, in linear light, to the
- * weighted least-squares best for the mixes it is part of. Offline
- * (S-CIELAB, STE, 4x4 Bayer) 2.50 -> 2.28; more passes add nothing. The
- * centres themselves stay as k-means left them, for the next frame. */
-static void adapt_refine(const adapt_t *a, uint16_t frozen, int16_t out[16][3]) {
-  const uint8_t max = (audio_get_mode() == AUDIO_MODE_YM) ? 7u : 15u;
-  uint8_t lvl[16][3], rgb[16][3];
-  uint16_t lin[16][3];
   for (unsigned k = 0; k < 16u; k++) {
-    for (unsigned ch = 0; ch < 3u; ch++) {
-      const int32_t l = ((int32_t)a->cen[k][ch] * max + 2040) / 4080;
-      lvl[k][ch] = (uint8_t)(l < 0 ? 0 : l > (int32_t)max ? (int32_t)max : l);
-    }
+    for (unsigned ch = 0; ch < 3u; ch++) rgb[k][ch] = level_value(lvl[k][ch], max);
   }
-  level_pens(lvl, max, rgb, lin);
+  pens_t pens;
+  pens_set(&pens, (const uint8_t(*)[3])rgb);
+
   int64_t num[16][3];
-  int64_t den[16];
+  uint32_t den[16], use[16], errs[ADAPT_MISSED];
   memset(num, 0, sizeof(num));
   memset(den, 0, sizeof(den));
+  memset(use, 0, sizeof(use));
+  memset(errs, 0, sizeof(errs));
+  memset(j, 0, sizeof(*j));
   for (unsigned i = 0; i < 256u; i++) {
-    const int64_t w = s_hist[i];
-    if (!w) continue;
+    const uint32_t w = s_hist[i];
+    if (w < 2u) continue; /* a pixel or two: not worth a pen, or the time */
     const uint8_t *c = &s_playpal[i * 3u];
-    const uint16_t v = best_pair(c, (const uint8_t(*)[3])rgb, (const uint16_t(*)[3])lin, 16, true);
-    const unsigned pa = v & 15u, pb = (v >> 4) & 15u;
-    const int64_t t = v >> 8, u = 16 - t;
-    /* c ~ (u A + t B) / 16, each end solved with the other held. */
-    for (int ch = 0; ch < 3; ch++) {
-      const int64_t c16 = 16 * (int64_t)gamma_lin[c[ch]];
-      if (u) num[pa][ch] += w * u * (c16 - t * lin[pb][ch]);
-      if (t) num[pb][ch] += w * t * (c16 - u * lin[pa][ch]);
+    mix_t m;
+    const uint32_t err = ((uint32_t)mix_solve(&pens, c, step, false, &m) >> 4) * w;
+    j->err += err;
+    if (err) {
+      const uint8_t want[3] = {level_near(c[0], max), level_near(c[1], max), level_near(c[2], max)};
+      judge_missed(j, errs, lvl, want, err);
     }
-    if (u) den[pa] += w * u * u;
-    if (t) den[pb] += w * t * t;
-  }
-  for (unsigned k = 0; k < 16u; k++) {
-    for (unsigned ch = 0; ch < 3u; ch++) {
-      if ((frozen & (1u << k)) || !den[k]) { /* held, or in no mix */
-        out[k][ch] = a->cen[k][ch];
-        continue;
+    const unsigned pen[2] = {pens.id[m.p[0]], pens.id[m.p[1]]};
+    for (unsigned p = 0; p < 2u && m.n[p]; p++) {
+      const unsigned k = pen[p];
+      const uint32_t cells = w * m.n[p];
+      use[k] += cells;
+      den[k] += cells * (m.n[p] + ADAPT_PULL);
+      for (unsigned ch = 0; ch < 3u; ch++) {
+        /* what the mix needs of this pen once the other has done its part */
+        const int32_t rest = m.n[p ^ 1u] * (int32_t)gamma_lin[rgb[pen[p ^ 1u]][ch]];
+        num[k][ch] += (int64_t)cells * ((16 + ADAPT_PULL) * (int32_t)gamma_lin[c[ch]] - rest);
       }
-      int64_t l = num[k][ch] / den[k];
-      if (l < 0) l = 0;
-      if (l > 4095) l = 4095;
-      out[k][ch] = (int16_t)(gamma_srgb[l >> 2] << 4);
     }
   }
-}
 
-/* Snap the centres to levels, with hysteresis, and fill in the pens.
- * Frozen pens keep theirs. A new set is only taken if it serves the
- * histogram ADAPT_GATE better than the one on screen: offline (on a
- * run through E1M1) this cut the changes from 22% of frames to 7%, and
- * the flicker of still parts of the picture with them, for an error 2%
- * higher. True if any pen changed. */
-#define ADAPT_GATE 16 /* in sixteenths: 15/16 of the error, ~6% better */
-
-static bool adapt_snap(adapt_t *a, const int16_t (*cen)[3], uint16_t frozen, bool mix) {
-  const uint8_t max = (audio_get_mode() == AUDIO_MODE_YM) ? 7u : 15u;
-  const bool warm = (a->lvl_max == max);
-  uint8_t lvl[16][3];
-  memcpy(lvl, a->lvl, sizeof(lvl));
+  uint16_t halfway[15]; /* as light, where each level gives way to the next */
+  for (unsigned l = 0; l < max; l++) {
+    halfway[l] = gamma_lin[(level_value(l, max) + level_value(l + 1u, max) + 1u) / 2u];
+  }
+  memcpy(j->ideal, lvl, sizeof(j->ideal));
   for (unsigned k = 0; k < 16u; k++) {
     if (frozen & (1u << k)) continue;
-    for (unsigned ch = 0; ch < 3u; ch++) {
-      const int32_t pos = ((int32_t)cen[k][ch] * max + 127) / 255; /* sixteenths */
-      int32_t l = (pos + 8) >> 4;
-      if (warm) {
-        const int32_t off = pos - ((int32_t)a->lvl[k][ch] << 4);
-        if (off > -(8 + ADAPT_STICKY) && off < 8 + ADAPT_STICKY) l = a->lvl[k][ch];
-      }
-      if (l < 0) l = 0;
-      if (l > max) l = max;
-      lvl[k][ch] = (uint8_t)l;
+    if (!j->spare || use[k] < use[j->spare]) j->spare = (uint8_t)k;
+    for (unsigned ch = 0; den[k] && ch < 3u; ch++) {
+      const int32_t light = (int32_t)(num[k][ch] / (int64_t)den[k]);
+      uint8_t l = 0;
+      while (l < max && light >= halfway[l]) l++;
+      j->ideal[k][ch] = l;
     }
   }
-  if (warm) {
-    if (!memcmp(lvl, a->lvl, sizeof(lvl))) return false;
-    if (!(frozen & ~ADAPT_BLACK) &&
-        adapt_error(lvl, max, mix) * ADAPT_GATE >= adapt_error(a->lvl, max, mix) * (ADAPT_GATE - 1)) {
-      return false;
-    }
+  j->idle = !use[j->spare];
+}
+
+/* The two changes to try; false if there is none to make. */
+static bool idea_move(const judge_t *j, uint8_t (*lvl)[3]) {
+  if (!memcmp(lvl, j->ideal, sizeof(j->ideal))) return false;
+  memcpy(lvl, j->ideal, sizeof(j->ideal));
+  return true;
+}
+
+static bool idea_swap(const judge_t *j, unsigned which, uint8_t (*lvl)[3]) {
+  for (unsigned i = 0; j->spare && i < ADAPT_MISSED; i++) {
+    const unsigned key = j->missed[(which + i) % ADAPT_MISSED];
+    if (!key) continue;
+    uint8_t *l = lvl[j->spare];
+    l[0] = (uint8_t)(key >> 8);
+    l[1] = (key >> 4) & 15u;
+    l[2] = key & 15u;
+    return true;
   }
-  a->lvl_max = max;
-  memcpy(a->lvl, lvl, sizeof(lvl));
+  return false;
+}
+
+/* The pens for rows [y0, y1), drawn with shares of `step`. True if they
+ * changed. */
+static bool adapt_update(adapt_t *a, unsigned y0, unsigned y1, uint16_t frozen, int tries, int step) {
+  const uint8_t max = (audio_get_mode() == AUDIO_MODE_YM) ? 7u : 15u;
+  frozen |= ADAPT_BLACK;
+  adapt_histogram(y0, y1);
+  bool changed = a->tinted;
+  if (a->tinted) tries++; /* the tint's pens are only roughly right */
+  a->tinted = false;
+  if (a->lvl_max != max) { /* the first frame: all black */
+    memset(a->lvl, 0, sizeof(a->lvl));
+    a->lvl_max = max;
+    tries = ADAPT_COLD_TRIES;
+    changed = true;
+  }
+  uint8_t was[16][3];
+  memcpy(was, a->lvl, sizeof(was));
+
+  judge_t j[2], *now = &j[0], *then = &j[1];
+  adapt_judge(now, (const uint8_t(*)[3])a->lvl, max, frozen, step);
+  while (tries-- > 0 && now->err) {
+    uint8_t lvl[16][3];
+    memcpy(lvl, a->lvl, sizeof(lvl));
+    const unsigned turn = a->turn++;
+    bool swap = turn & 1u;
+    bool any = swap ? idea_swap(now, turn >> 1, lvl) : idea_move(now, lvl);
+    if (!any) {
+      swap = !swap;
+      any = swap ? idea_swap(now, turn >> 1, lvl) : idea_move(now, lvl);
+    }
+    if (!any) break;
+    adapt_judge(then, (const uint8_t(*)[3])lvl, max, frozen, step);
+    const unsigned gate = (swap && now->idle) ? ADAPT_GATE_IDLE : ADAPT_GATE;
+    if (then->err * 64u >= now->err * (64u - gate)) continue;
+    memcpy(a->lvl, lvl, sizeof(lvl));
+    judge_t *const old = now;
+    now = then;
+    then = old;
+    changed = true;
+  }
+  if (!changed) return false;
+
   for (unsigned k = 0; k < 16u; k++) {
     uint16_t w = 0;
     for (unsigned ch = 0; ch < 3u; ch++) {
@@ -463,29 +614,38 @@ static bool adapt_snap(adapt_t *a, const int16_t (*cen)[3], uint16_t frozen, boo
       /* An STE level's lowest, finest bit is the nibble's bit 3. */
       w = (uint16_t)((w << 4) | (max == 15u ? ((l >> 1) | ((l & 1u) << 3)) : l));
       a->rgb[k][ch] = level_value(l, max);
+      if (l != was[k][ch]) a->page[k][ch] = a->rgb[k][ch];
     }
     a->st[k] = w;
   }
   return true;
 }
 
-/* The pens for rows [y0, y1), drawn in mixes (`mix`, a dither) or in
- * their nearest pen. True if they changed. Nothing chosen yet means from
- * scratch: black, then a farthest-point start for the rest. */
-static bool adapt_update(adapt_t *a, unsigned y0, unsigned y1, uint16_t frozen, int iters, bool mix) {
-  frozen |= ADAPT_BLACK;
-  adapt_histogram(y0, y1);
-  if (!a->lvl_max) {
-    memset(a->cen[0], 0, sizeof(a->cen[0]));
-    memset(a->lvl[0], 0, sizeof(a->lvl[0]));
-    adapt_reseed(a, frozen);
-    iters = ADAPT_COLD_ITERS;
+/* The page is about to change to `page`: each pen takes the change of the
+ * colour nearest it, so that a flash of red is red from its first frame
+ * rather than when the pens have caught up. Worked out on the pens before
+ * rounding, which brings them back to where they were with the page. */
+static void adapt_tint(adapt_t *a, const uint8_t *page) {
+  if (!a->lvl_max) return;
+  for (unsigned k = 1; k < 16u; k++) {
+    uint8_t *v = a->page[k];
+    int32_t best = INT32_MAX;
+    unsigned near = 0;
+    for (unsigned i = 0; i < 256u; i++) {
+      const uint8_t *c = &s_playpal[i * 3u];
+      const int32_t d = sq(c[0] - v[0]) + sq(c[1] - v[1]) + sq(c[2] - v[2]);
+      if (d < best) {
+        best = d;
+        near = i;
+      }
+    }
+    for (unsigned ch = 0; ch < 3u; ch++) {
+      const int to = v[ch] + page[near * 3u + ch] - s_playpal[near * 3u + ch];
+      v[ch] = (uint8_t)(to < 0 ? 0 : to > 255 ? 255 : to);
+      a->lvl[k][ch] = level_near(v[ch], a->lvl_max);
+    }
   }
-  while (iters-- > 0) adapt_step(a, frozen);
-  if (!mix) return adapt_snap(a, (const int16_t(*)[3])a->cen, frozen, false);
-  int16_t ends[16][3];
-  adapt_refine(a, frozen, ends);
-  return adapt_snap(a, (const int16_t(*)[3])ends, frozen, true);
+  a->tinted = true;
 }
 
 /* The view's pens are the reducer's references. */
@@ -494,17 +654,15 @@ static void adapt_install_view(void) {
   memcpy(s_st_colors, s_view.st, sizeof(s_st_colors));
 }
 
-static void build_hud_pens(void) {
+/* Not inlined: its table would be on the caller's stack while the
+ * palette is worked out. build_lut and build_remap are the same. */
+static void __attribute__((noinline)) build_hud_pens(void) {
+  pens_t pens;
+  pens_set(&pens, (const uint8_t(*)[3])s_hud.rgb);
   for (unsigned i = 0; i < 256u; i++) {
-    const uint8_t *c = &s_playpal[i * 3u];
-    long best = 0x7FFFFFFFL;
-    for (unsigned k = 0; k < 16u; k++) {
-      const long d = color_dist(c[0], c[1], c[2], s_hud.rgb[k][0], s_hud.rgb[k][1], s_hud.rgb[k][2]);
-      if (d < best) {
-        best = d;
-        s_hud_pen[i] = (uint8_t)k;
-      }
-    }
+    mix_t m;
+    mix_solve(&pens, &s_playpal[i * 3u], bar_step(), false, &m);
+    s_hud_pen[i] = (uint8_t)(pens.id[m.p[0]] | (pens.id[m.p[m.n[1] ? 1 : 0]] << 4));
   }
 }
 
@@ -566,20 +724,22 @@ static void build_mono(void) {
   }
 }
 
-/* s_lut and s_pair from s_ref_rgb and the installed page. */
-static void build_lut(void) {
-  uint16_t lin[16][3];
-  for (int k = 0; k < 16; k++) {
-    for (int ch = 0; ch < 3; ch++) lin[k][ch] = gamma_lin[s_ref_rgb[k][ch]];
-  }
-  const bool dither = (s_dither != DOOM_VIDEO_DITHER_NEAREST);
+/* s_lut, or for blue noise s_pair, from s_ref_rgb and the installed page. */
+static void __attribute__((noinline)) build_lut(void) {
+  pens_t pens;
+  pens_set(&pens, (const uint8_t(*)[3])s_ref_rgb);
+  const bool bn = (s_dither == DOOM_VIDEO_DITHER_BLUENOISE);
   for (uint32_t i = 0; i < 256u; i++) {
-    const uint8_t *c = &s_playpal[i * 3u];
-    const uint16_t v = best_pair(c, (const uint8_t(*)[3])s_ref_rgb, (const uint16_t(*)[3])lin, 16, dither);
-    s_pair[i] = v;
-    const uint8_t a = v & 15u, b = (v >> 4) & 15u;
+    mix_t m;
+    mix_solve(&pens, &s_playpal[i * 3u], dither_step(), !bn, &m);
+    const uint8_t a = pens.id[m.p[0]], b = pens.id[m.p[1]], c = pens.id[m.p[2]];
+    if (bn) {
+      s_pair[i] = (uint16_t)(a | (b << 4) | (m.n[1] << 8));
+      continue;
+    }
     for (uint8_t cell = 0; cell < 16u; cell++) {
-      s_lut.pen[cell][i] = ((int)(v >> 8) > (int)dither_threshold(s_dither, cell)) ? b : a;
+      const unsigned th = dither_threshold(s_dither, cell);
+      s_lut.pen[cell][i] = th < m.n[0] ? a : th < (unsigned)m.n[0] + m.n[1] ? b : c;
     }
   }
 }
@@ -614,6 +774,10 @@ void doom_video_init(void) {
 static bool s_pal8_dirty;
 
 void doom_video_set_playpal(const uint8_t *rgb768) {
+  if (s_have_playpal) {
+    adapt_tint(&s_view, rgb768);
+    adapt_tint(&s_hud, rgb768);
+  }
   memcpy(s_playpal, rgb768, sizeof(s_playpal));
   s_have_playpal = true;
   s_pal8_dirty = true;
@@ -673,21 +837,41 @@ static uint8_t *s_cart_fb;
 
 static unsigned s_split_pix = ~0u; /* first pixel of the bar's rows, latched per frame */
 
-/* `pix` is the block's first pixel. The status bar's rows, with the
- * split, go through its nearest-pen table instead: the same table for
- * every cell, and no dither. */
-static inline void __not_in_flash_func(doom_c2p_block)(uint32_t *dst, const uint8_t *src,
-                                                       unsigned pix) {
-  const uint8_t *l0, *l1, *l2, *l3;
-  if (pix >= s_split_pix) {
-    l0 = l1 = l2 = l3 = s_hud_pen;
-  } else {
-    const unsigned y = pix / FB_CHUNKED_W;
-    l0 = s_lut.pen[((y & 3u) << 2) | 0u];
-    l1 = s_lut.pen[((y & 3u) << 2) | 1u];
-    l2 = s_lut.pen[((y & 3u) << 2) | 2u];
-    l3 = s_lut.pen[((y & 3u) << 2) | 3u];
+/* A block of the status bar's rows, with the split: its table holds a pen
+ * for the even cells of a checkerboard and one for the odd (`odd`: the
+ * block starts on one), and the other pen is masked off each pixel. */
+static void __attribute__((noinline)) __not_in_flash_func(doom_c2p_block_bar)(uint32_t *dst,
+                                                                              const uint8_t *src, unsigned odd) {
+  const unsigned lo = odd ? 4u : 0u, hi = lo ^ 4u;
+  uint32_t p01 = 0, p23 = 0;
+#pragma GCC unroll 1
+  for (unsigned g = 0; g < 4u; g++) {
+    const uint32_t v = (uint32_t)s_hud_pen[src[0]] | ((uint32_t)s_hud_pen[src[1]] << 8) |
+                       ((uint32_t)s_hud_pen[src[2]] << 16) | ((uint32_t)s_hud_pen[src[3]] << 24);
+    const uint32_t q = ((v >> lo) & 0x000F000Fu) | ((v >> hi) & 0x0F000F00u);
+    src += 4;
+    p01 = (p01 << 4) | ((((q >> 0) & 0x01010101u) * 0x80402010u) >> 28) |
+          (((((q >> 1) & 0x01010101u) * 0x80402010u) >> 28) << 16);
+    p23 = (p23 << 4) | ((((q >> 2) & 0x01010101u) * 0x80402010u) >> 28) |
+          (((((q >> 3) & 0x01010101u) * 0x80402010u) >> 28) << 16);
   }
+  dst[0] = p01;
+  dst[1] = p23;
+}
+
+/* `pix` is the block's first pixel. This and the next two are always
+ * inlined, to be unrolled in doom_c2p_chunks and not in doom_c2p_one. */
+static inline void __attribute__((always_inline)) doom_c2p_block(uint32_t *dst, const uint8_t *src,
+                                                                 unsigned pix) {
+  const unsigned y = pix / FB_CHUNKED_W;
+  if (pix >= s_split_pix) {
+    doom_c2p_block_bar(dst, src, y & 1u);
+    return;
+  }
+  const uint8_t *const l0 = s_lut.pen[((y & 3u) << 2) | 0u];
+  const uint8_t *const l1 = s_lut.pen[((y & 3u) << 2) | 1u];
+  const uint8_t *const l2 = s_lut.pen[((y & 3u) << 2) | 2u];
+  const uint8_t *const l3 = s_lut.pen[((y & 3u) << 2) | 3u];
   uint32_t p01 = 0, p23 = 0; /* (plane1 << 16) | plane0, (plane3 << 16) | plane2 */
   for (unsigned g = 0; g < 4u; g++) {
     uint32_t q = (uint32_t)l0[src[0]] | ((uint32_t)l1[src[1]] << 8) |
@@ -708,8 +892,8 @@ static inline void __not_in_flash_func(doom_c2p_block)(uint32_t *dst, const uint
 /* Blue-noise variant: pens chosen per pixel against the 32x32 tile.
  * `x` is the block's column (a multiple of 16), so the tile row slice
  * for these 16 pixels is contiguous: (x & 31) is 0 or 16. */
-static inline void __not_in_flash_func(doom_c2p_block_bn)(uint32_t *dst, const uint8_t *src,
-                                                          unsigned x, unsigned y) {
+static inline void __attribute__((always_inline)) doom_c2p_block_bn(uint32_t *dst, const uint8_t *src,
+                                                                    unsigned x, unsigned y) {
   const uint8_t *nz = &bluenoise[(y & (BLUENOISE_N - 1u)) * BLUENOISE_N + (x & (BLUENOISE_N - 1u))];
   uint32_t p01 = 0, p23 = 0;
   for (unsigned g = 0; g < 4u; g++) {
@@ -756,8 +940,8 @@ static void publish_begin(void) {
 
 #pragma GCC pop_options
 
-static inline void __not_in_flash_func(doom_c2p_block_any)(uint32_t *dst, const uint8_t *src,
-                                                           unsigned pix) {
+static inline void __attribute__((always_inline)) doom_c2p_block_any(uint32_t *dst, const uint8_t *src,
+                                                                     unsigned pix) {
   if (s_use_bn && pix < s_split_pix) {
     doom_c2p_block_bn(dst, src, pix % FB_CHUNKED_W, pix / FB_CHUNKED_W);
   } else {
@@ -786,6 +970,16 @@ static void __attribute__((noinline)) __not_in_flash_func(doom_c2p_chunks)(unsig
     }
   }
 }
+
+/* One block, for the melt and the end of the picture: a third of the
+ * size, in RAM and in flash, for a little less speed. */
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+static void __attribute__((noinline)) __not_in_flash_func(doom_c2p_one)(uint32_t *dst, const uint8_t *src,
+                                                                        unsigned pix) {
+  doom_c2p_block_any(dst, src, pix);
+}
+#pragma GCC pop_options
 
 static void __not_in_flash_func(doom_c2p_bottom_job)(void *arg) {
   (void)arg;
@@ -889,18 +1083,12 @@ void doom_video_publish(void) {
   if (!s_mono && s_have_playpal) {
     s_split = s_status_bar;
     const unsigned view_h = s_split ? SPLIT_ROW : FB_CHUNKED_H;
-    const bool mix = (s_dither != DOOM_VIDEO_DITHER_NEAREST);
-    if (adapt_update(&s_view, 0u, view_h, 0u, ADAPT_ITERS, mix) || s_lut_dirty) {
+    if (adapt_update(&s_view, 0u, view_h, 0u, ADAPT_TRIES, dither_step()) || s_lut_dirty) {
       adapt_install_view();
       build_lut();
       s_lut_dirty = false;
     }
-    /* What the melt will need to keep, should this frame be melted. */
-    s_view_used = ADAPT_BLACK;
-    for (unsigned i = 0; i < 256u; i++) {
-      if (s_hist[i]) s_view_used |= (uint16_t)((1u << (s_pair[i] & 15u)) | (1u << ((s_pair[i] >> 4) & 15u)));
-    }
-    if (s_split && (adapt_update(&s_hud, SPLIT_ROW, FB_CHUNKED_H, 0u, ADAPT_ITERS, false) || s_hud_dirty)) {
+    if (s_split && (adapt_update(&s_hud, SPLIT_ROW, FB_CHUNKED_H, 0u, ADAPT_TRIES, bar_step()) || s_hud_dirty)) {
       build_hud_pens();
       s_hud_dirty = false;
     }
@@ -923,8 +1111,7 @@ void doom_video_publish(void) {
     /* Tail: the last 64 pixels, natural order at the end of the FB. */
     for (unsigned b = 0; b < CART_FB_CHUNK_TAIL / 8u; b++) {
       const unsigned pix = 2u * CART_FB_CHUNK_COVERED + b * 16u;
-      doom_c2p_block_any((uint32_t *)(s_cart_fb + CART_FB_CHUNK_COVERED + b * 8u),
-                         fb_chunked_buffer + pix, pix);
+      doom_c2p_one((uint32_t *)(s_cart_fb + CART_FB_CHUNK_COVERED + b * 8u), fb_chunked_buffer + pix, pix);
     }
   }
   fb_core1_wait();
@@ -1139,7 +1326,7 @@ static void __not_in_flash_func(wipe_compose_groups)(unsigned g0, unsigned g1) {
       }
       uint32_t t[2];
       const unsigned pix = (unsigned)y * FB_CHUNKED_W + g * 16u;
-      doom_c2p_block_any(t, fb_chunked_buffer + pix, pix);
+      doom_c2p_one(t, fb_chunked_buffer + pix, pix);
       uint32_t *dst = (uint32_t *)(fb + wipe_cart_off((unsigned)y, g));
       if (mnew == 0xFFFFFFFFu) {
         dst[0] = t[0];
@@ -1237,6 +1424,16 @@ static void wipe_compose_mono(unsigned g0, unsigned g1) {
 static uint8_t s_remap[16];
 static bool s_melt_remap;
 
+static void __attribute__((noinline)) build_remap(void) {
+  pens_t pens;
+  pens_set(&pens, (const uint8_t(*)[3])s_view.rgb);
+  for (unsigned k = 0; k < 16u; k++) {
+    mix_t m;
+    mix_solve(&pens, s_hud.rgb[k], 0, false, &m);
+    s_remap[k] = pens.id[m.p[0]];
+  }
+}
+
 static void remap_bar(void) {
   for (unsigned y = SPLIT_ROW; y < FB_CHUNKED_H; y++) {
     for (unsigned g = 0; g < FB_CHUNKED_W / 16u; g++) {
@@ -1251,6 +1448,22 @@ static void remap_bar(void) {
       memcpy(w, out, sizeof(out));
     }
   }
+}
+
+/* The pens the old frame's view is drawn in, a bit each. */
+static uint16_t wipe_pens_used(void) {
+  uint16_t used = 0;
+  for (unsigned y = 0; y < (s_split ? SPLIT_ROW : FB_CHUNKED_H); y++) {
+    for (unsigned g = 0; g < FB_CHUNKED_W / 16u; g++) {
+      const uint16_t *w = (const uint16_t *)(s_cart_fb + wipe_cart_off(y, g)); /* planes 0..3 */
+      for (unsigned k = 0; k < 16u; k++) {
+        unsigned in = 0xFFFFu; /* the pixels in pen k */
+        for (unsigned pl = 0; pl < 4u; pl++) in &= (k >> pl) & 1u ? w[pl] : ~(unsigned)w[pl];
+        if (in) used |= (uint16_t)(1u << k);
+      }
+    }
+  }
+  return used;
 }
 
 static void __not_in_flash_func(wipe_right_job)(void *arg) {
@@ -1324,37 +1537,19 @@ void doom_video_wipe_begin(void) {
   }
 
   /* One palette serves both pictures, and the whole screen. The old
-   * one is in the cart FB as pens, so with the adaptive source the view
-   * pens it uses keep their colours for the melt, and the others are
-   * chosen for the new frame. With all 16 in use the new frame is drawn
+   * one is in the cart FB as pens, so the view pens it uses keep their
+   * colours for the melt, and the others are chosen for the new frame. With all 16 in use the new frame is drawn
    * in the old one's; the next frame after the melt chooses its own.
    * If the old frame had the split, its bar is in the bar's pens: each
    * is mapped to the nearest of the melt's at the first step. */
   if (!s_mono && s_have_playpal) {
-    if (s_view.lvl_max) {
-      s_frozen = s_view_used;
-      for (unsigned k = 0; k < 16u; k++) {
-        if (!(s_frozen & (1u << k))) continue;
-        for (unsigned ch = 0; ch < 3u; ch++) s_view.cen[k][ch] = (int16_t)(s_view.rgb[k][ch] << 4);
-      }
-    }
-    adapt_update(&s_view, 0u, FB_CHUNKED_H, s_frozen, ADAPT_COLD_ITERS, s_dither != DOOM_VIDEO_DITHER_NEAREST);
+    const uint16_t frozen = s_view.lvl_max ? wipe_pens_used() : 0u;
+    adapt_update(&s_view, 0u, FB_CHUNKED_H, frozen, ADAPT_COLD_TRIES, dither_step());
     adapt_install_view();
     build_lut();
     s_lut_dirty = false;
-    s_frozen = 0;
     s_melt_remap = s_split;
-    for (unsigned k = 0; s_split && k < 16u; k++) {
-      long best = 0x7FFFFFFFL;
-      for (unsigned j = 0; j < 16u; j++) {
-        const long d = color_dist(s_hud.rgb[k][0], s_hud.rgb[k][1], s_hud.rgb[k][2],
-                                  s_view.rgb[j][0], s_view.rgb[j][1], s_view.rgb[j][2]);
-        if (d < best) {
-          best = d;
-          s_remap[k] = (uint8_t)j;
-        }
-      }
-    }
+    if (s_split) build_remap();
     s_split = false;
     s_split_pix = ~0u;
   }

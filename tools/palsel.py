@@ -7,7 +7,11 @@ Every variant chooses 16 pens for the view (rows 0..167) and 16 for the
 status bar (168..199), pen 0 black in both, as doom_video.c does with the
 split, and is scored by S-CIELAB against the 256-colour original (see
 tools/bandpal.py, whose colour science and frame dumps it uses). The bar
-is always drawn nearest-pen, as in the firmware.
+is always drawn nearest-pen.
+
+This is the firmware up to v1.1.17. Its palette now improves itself from
+frame to frame (adapt_update), which one frame at a time cannot show: to
+measure that, build doom_video.c for the host (see AGENTS.md).
 
   V0   the firmware before: k-means in 2:4:3 weighted RGB, each channel
        snapped to its level, the two nearest pens by redmean, the mix
