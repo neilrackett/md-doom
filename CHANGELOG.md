@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.1.18 (2027-01-01)
+
+- A better picture on an ST or STE, above all on a plain ST: greys are
+  grey, browns are brown, there are fewer stray pink and green dots, and
+  still parts of the picture flicker less. Each shade is now mixed from up
+  to three of the 16 colours instead of two, chosen for how the mix looks
+  with its dots, and all 16 colours are put to use.
+- Faces and lettering on the status bar have smoother shades.
+
+## MD/Strife v0.1.1 (2027-01-01)
+
+- The better picture of MD/DOOM v1.1.18 on an ST or STE. The level packs
+  and saved games you have still work.
+
+## MD/Hexen v1.0.3 (2027-01-01)
+
+- The better picture of MD/DOOM v1.1.18 on an ST or STE. The level packs
+  and saved games you have still work.
+
+## MD/Heretic v1.0.2 (2027-01-01)
+
+- The better picture of MD/DOOM v1.1.18 on an ST or STE. The level packs
+  and saved games you have still work.
+
 ## MD/Strife v0.1.0 (2027-01-01)
 
 - The demo of Strife: Quest for the Sigil, as an app of its own, released
