@@ -55,6 +55,10 @@ typedef enum {
  * nothing publishes until doom_video_set_playpal(). */
 void doom_video_init(void);
 
+/* The next frame has nothing to do with the last, which was black: choose
+ * its 16 colours afresh, rather than a change a frame from what they are. */
+void doom_video_new_scene(void);
+
 /* Install a 256-entry palette (768 bytes of RGB, one PLAYPAL page). Doom
  * calls this via I_SetPalette at level start and on every tint change.
  * The bytes are copied; the caller's buffer need not stay live. The 16

@@ -12,8 +12,8 @@
  * the shared region (`$FA8300`, 32 KB, 320x200x4bpp). Double-buffering
  * happens on the ST side; the RP just writes into this one buffer.
  *
- * fb.c defines `fb_screen`, brings the cart framebuffer up with a boot
- * splash, and owns the m68k blit handshake (fb_wait_blit_ack /
+ * fb.c defines `fb_screen`, brings the cart framebuffer up with a black
+ * frame, and owns the m68k blit handshake (fb_wait_blit_ack /
  * fb_frame_done) that every publish is bracketed by.
  */
 
@@ -52,15 +52,11 @@ extern const struct FB_MODE fb_mode_320x200;
 
 /**
  * @brief Populate `fb_screen` from a mode descriptor, launch Core 1's
- *        worker loop and publish the boot splash.
+ *        worker loop and publish a black frame.
  *
  * @return 0 on success, -1 if `mode` is NULL.
  */
 int fb_init(const struct FB_MODE *mode);
-
-/* fb_init paints a one-frame boot splash internally; the app owns
- * every frame after that, so the splash renderers are static to fb.c
- * rather than public API. */
 
 /** @brief Publish the current chunked buffer to the cart framebuffer,
  *         synchronized to the Atari's 50 Hz VBL.

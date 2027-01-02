@@ -99,7 +99,7 @@ A new version of MD/Heretic, MD/Hexen or MD/Strife that keeps its saved games di
 
 ### Starting from the desktop
 
-The game starts when you power on your ST. To boot to the desktop instead, hold either **Shift** key while it powers on, as the boot screen says, or turn **Auto start** off in the [settings](#settings) to go there every time (holding Shift then starts the game). You can then start the game by opening the cartridge icon (the lower-case `c` drive) and running its program, which is how you play with a [gamepad](#using-a-gamepad).
+The game starts when you power on your ST, and any key or button skips the nr\_ logo while it does. To boot to the desktop instead, hold either **Shift** key while it powers on, as the boot screen says, or turn **Auto start** off in the [settings](#settings) to go there every time (holding Shift then starts the game). You can then start the game by opening the cartridge icon (the lower-case `c` drive) and running its program, which is how you play with a [gamepad](#using-a-gamepad).
 
 The games need a fixed region of memory for their screens. Started from the desktop, a game checks that nothing else is using it first; if something is (a resident program, a RAM disk), it says so and takes you back to the desktop. Letting it start on its own from the cartridge always works, as it runs before the AUTO folder does.
 

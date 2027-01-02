@@ -17,6 +17,8 @@ In all four games:
   last message again.
 - A TT's internal speaker stays as you left it. It used to be off at every
   start.
+- The nr\_ logo types itself in while the game starts, in place of
+  "STARTING UP..." and the first loading screen. Any key or button skips it.
 - The messages at boot are laid out as MD/SideBlaster's are, with the
   game's name and version in a bar across the top of a cleared screen.
 

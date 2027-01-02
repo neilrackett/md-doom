@@ -17,10 +17,8 @@
  * (low) bit in positions 3 / 7 / 11; the ST-only macro keeps
  * those bits zero so palettes are forward-compatible.
  *
- * The default palette (palette_init) only lives for the boot splash:
- * idx 0 is white (font_set_color(0), and the shifter border), idx 15
- * black (the splash background). doom_video replaces the lot with the
- * 16 colours it derives from PLAYPAL.
+ * It is all black (palette_init) for fb_init's one frame, and the border
+ * with it. doom_video then puts in the 16 colours it derives from PLAYPAL.
  */
 
 #ifndef PALETTE_H_INCLUDED
@@ -42,7 +40,7 @@ extern "C" {
               ((((uint16_t)(g)) & 7u) << 4) |                                 \
               (((uint16_t)(b)) & 7u)))
 
-/* Publish the default palette to the cart slot. Idempotent. Call
+/* Publish a black palette to the cart slot. Idempotent. Call
  * once during boot after ERASE_FIRMWARE_IN_RAM. */
 void palette_init(void);
 

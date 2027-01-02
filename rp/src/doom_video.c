@@ -769,6 +769,8 @@ void doom_video_init(void) {
   s_convert_us = 0;
 }
 
+void doom_video_new_scene(void) { s_view.lvl_max = s_hud.lvl_max = 0; }
+
 /* 256 colours: the page changed since the hardware palette was last
  * sent, which fb_eight_publish does with the next frame's first part. */
 static bool s_pal8_dirty;

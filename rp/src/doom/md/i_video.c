@@ -45,6 +45,7 @@
 #include "i_system.h"
 #include "i_timer.h"
 #include "i_video.h"
+#include "md_logo.h"
 #include "md_settings.h"
 #include "picodoom.h"
 #include "tables.h"
@@ -261,6 +262,7 @@ void I_MD_PresentFrame(void) {
 }
 
 void I_InitGraphics(void) {
+  MD_LogoFinish();
   sem_init(&render_frame_ready, 0, 2);
   sem_init(&display_frame_freed, 1, 2);
   pd_init();

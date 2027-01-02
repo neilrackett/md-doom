@@ -258,9 +258,9 @@ void emul_start() {
   // clear the request: it is for one boot, not for every reset after.
   cart_skip_autostart(false);
 
-  // Default palette for the boot splash; doom_video replaces it with the
-  // 16 colours it derives from PLAYPAL. Before fb_init, which publishes
-  // the splash -- in mono it picks ink and paper by these colours.
+  // All black, for the frame fb_init publishes, which in mono picks ink and
+  // paper by these colours. doom_video puts in the 16 it derives from
+  // PLAYPAL.
   palette_init();
 
   // 320x200 4bpp framebuffer + fb_screen for the draw primitives.

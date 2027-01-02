@@ -65,13 +65,19 @@ bool pack_load(const char *path, pack_progress_cb_t progress) {
   s_loaded = 0;
   if (progress) progress(0, size);
 
-  /* One erase for the whole image: the SDK promotes a 64 KB-aligned
-   * range to block erases, several times faster than sector by sector. */
-  fb_core1_park();
-  const uint32_t ints = save_and_disable_interrupts();
-  flash_range_erase(base, erase_len);
-  restore_interrupts(ints);
-  fb_core1_unpark();
+  /* A 64 KB block at a time, aligned, which the SDK erases several times
+   * faster than its sectors: as quick as the whole image at once, and the
+   * callback can keep something moving. */
+  for (uint32_t at = base, next; at < base + erase_len; at = next) {
+    next = (at + FLASH_BLOCK_SIZE) & ~(uint32_t)(FLASH_BLOCK_SIZE - 1u);
+    if (next > base + erase_len) next = base + erase_len;
+    fb_core1_park();
+    const uint32_t ints = save_and_disable_interrupts();
+    flash_range_erase(at, next - at);
+    restore_interrupts(ints);
+    fb_core1_unpark();
+    if (progress) progress(0, size);
+  }
 
   /* The first page, with what pack_present looks for, goes in last: a
    * reset or power-off part of the way must not leave half a pack that the

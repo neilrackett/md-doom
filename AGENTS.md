@@ -233,7 +233,7 @@ The Atari ST sees a 64 KB window at `$FA0000`–`$FAFFFF` (mirrored RP-side at `
 ### RP2040 side (`rp/src/`)
 - `main.c` — only sets voltage then clock, calls `gconfig_init` then `aconfig_init`, and hands off to `emul_start()`. If config init fails it jumps to the **Booster** app. **Don't add features to `main.c`.**
 - `emul.c` — the boot sequence: erase + copy firmware to RAM, init IKBD + Xpad receivers, init romemul, init commemul, init fb (launches Core 1), palette, audio + `audio_start_vbl_timer(1)`, mount SD, configure SELECT, then hand over to `doomgame_start()` (`md/md_main.c`), which never returns — the engine's `I_GetEvent` and `I_MD_PresentFrame` do per frame what a framework main loop would. Only with `MDDOOM_TEST_CARD=1` does `emul.c` run its own loop `{ikbd_clear_command(); fb_pump_rom3(); ikbd_pump(); drain keys → doomapp_handle_key(); doomapp_render_frame();}`. The `cart_check()` canary compares the first 16 bytes of the served cart region against the embedded image at each boot stage — the first thing to look at if the ST bombs.
-- `fb.c` / `fb.h` — owns the 32 KB planar framebuffer at `$FA8300` + boot splash. `fb_publish()` = `fb_wait_blit_ack()` + `fb_chunky_to_planar()` + `fb_frame_done()`; the two bracketing calls are public for `doom_video_publish`. `fb_rom3_dispatch` routes ROM3 samples to ikbd / xpadin / audio / VBL-sync.
+- `fb.c` / `fb.h` — owns the 32 KB planar framebuffer at `$FA8300`, and `fb_init` publishes one black frame. `fb_publish()` = `fb_wait_blit_ack()` + `fb_chunky_to_planar()` + `fb_frame_done()`; the two bracketing calls are public for `doom_video_publish`. `fb_rom3_dispatch` routes ROM3 samples to ikbd / xpadin / audio / VBL-sync.
 - `fb_chunked.c` / `fb_chunked.h` — `fb_chunked_buffer` (64 KB, also Doom's video buffer) + the Core 1 job dispatcher (`fb_core1_dispatch` / `fb_core1_wait`, one dispatch per wait, never straddling a publish) + `fb_core1_park` / `fb_core1_unpark` (hold Core 1 in RAM, interrupts masked, while flash is programmed; `fb_core1_park` returns only once Core 1 has acknowledged, and like any dispatch it must be called with no job outstanding -- in the game that means the tics phase or the end of `I_MD_PresentFrame`, never from the input poll, which the renderer runs mid-frame).
 - `fb_chunked_asm.S` — the Thumb c2p worker (`fb_c2p_half`) and the chunk-reversed copy (`fb_chunk_reverse_copy48`).
 - `fb_font.c` — text into the chunked buffer: `font_print` for the firmware's own screens, and `font_draw`, in any colour and across or up the screen, for the settings box. Neither clips. Note `font_set_color` masks to 4 bits (the framework's 16-colour assumption), so on the Doom path `font_print` can only use PLAYPAL indices 0..15 — the test palette keeps a grey ramp there for that reason.
@@ -248,7 +248,7 @@ The RP2040's 2 MB flash is sliced into named regions, and code is responsible fo
 
 | Region | Origin | Length | Purpose |
 | --- | --- | --- | --- |
-| `FLASH` | `0x10000000` | 372 K | App code (~357 K release / ~370 K debug: debug has ~1.7 K left; trim its printf chatter before moving the pack boundary) |
+| `FLASH` | `0x10000000` | 372 K | App code (~357 K release / ~370 K debug: debug has ~800 B left; trim its printf chatter before moving the pack boundary) |
 | `PACK_FLASH` | `0x1005D000` | 780 K | The current level's asset pack, programmed from SD (see below). MD/Hexen's, MD/Heretic's and MD/Strife's builds move this boundary up by 64 K (`__raven_code`): 436 K of code and 716 K at `0x1006D000`, repeated in `emu/shim/constants.h` |
 | `BOOSTER_APP_FLASH` | `0x10120000` | 768 K | Reserved for the Booster app (do not write from this app) |
 | `CONFIG_FLASH` | `0x101E0000` | 120 K | 30 sectors of per-app config |
@@ -363,11 +363,12 @@ shrinks enough to move the boundary.
 
 ### Level packs at run time (`pack.c`)
 `pack_load(path, progress)` copies a file from the SD card into `PACK_FLASH`
-32 KB at a time, borrowing `fb_chunked_buffer` as the staging area, with one
-block erase up front and Core 1 parked + interrupts off around each flash
+32 KB at a time, borrowing `fb_chunked_buffer` as the staging area, with
+the whole range erased first, a 64 KB block at a time, and Core 1 parked +
+interrupts off around each flash
 call (SD reads need XIP live, so the two cannot overlap). The display holds
 the last published frame throughout, and the progress callback may draw and
-publish between chunks. A 700 KB pack takes a few seconds. The engine calls
+publish between chunks, and between the erase's blocks. A 700 KB pack takes a few seconds. The engine calls
 it from `I_MD_LoadLevelPack` at the top of `P_SetupLevel` before touching
 any lump (see "The engine port"), and tolerates a WHX that lacks lumps the
 full WAD has (other maps, other monsters' sprites, demos, music). Only ever
@@ -527,8 +528,8 @@ the mono layout — 4-bit columns, two output rows per Doom row — and
 stays in flash. The framework's own
 `fb_publish` has a mono path too (`fb_chunky_to_mono` in `fb.c`), which
 draws each pen as ink or paper by its brightness in the palette slot; it
-only draws the boot splash, which is why `palette_init` now runs before
-`fb_init`.
+only draws `fb_init`'s black frame (and the test card), which is why
+`palette_init` runs before `fb_init`.
 
 **TT and Falcon: 256 colours** (v1.0.5). On a TT (`_VDO` 2) with a colour
 monitor (MFP GPIP 7 high: the monitor, not the mode, as a TT's colour
@@ -792,6 +793,15 @@ from.
   repeat `HX_PATCH_MENU`, which `v_video.c` takes as the menu's colour;
   Doom's and Strife's have a diamond for a `*`, so `MD_SettingsStar()`
   draws them another.
+- **The nr_ logo** (`md/md_logo.c`) is up from `doomgame_start` to
+  `I_InitGraphics`, which is just before the first frame in all four games,
+  so the first pack loads and the engine starts under it; later packs have
+  the loading screen. It is for three seconds at least, unless a key or a
+  button is pressed. The artwork and timing are those of `nr_logo.c` in the
+  author's other ST games, but that runs on the ST: here each step is a
+  frame, drawn whole, as `pack_load` uses the frame in between. It ends on
+  a black frame and `doom_video_new_scene()`, which has the title's 16
+  colours chosen afresh instead of a change a frame from black and white.
 - **AUTO START** (the settings box, as MD/MegaDrive has it). Off, slot 7
   is set before the ST can look (`emul_start`, `emul_set_auto_start`) and
   `main.s` says how to run the game and lets TOS boot on, unless Shift is
@@ -835,7 +845,7 @@ from.
 - `md/i_mdmusic.c` — the music module: MUS songs from the SD card, the
   score stepped and the chip rendered in the audio interrupt; and
   `md/i_mdopl.c`, the DMX OPL2 driver (see "Music" in the audio pipeline).
-- `md/md_main.c` — `doomgame_start()` (boot palette, E1M1 pack, `I_Init`,
+- `md/md_main.c` — `doomgame_start()` (boot palette, `I_Init`, the logo, E1M1 pack,
   `D_DoomMain`), the firmware's own screens (the 1-bit backdrop from
   `desc/bg-mono.png`, converted by `tools/png_to_mono.py` into
   `rp/src/include/bg_mono.h`, with "LOADING E1Mx" + a bar or the
@@ -970,8 +980,8 @@ revisited in order of visible payoff.
   `ZONE_HEAP_MARGIN` is 2 KB: once the zone exists,
   `malloc`/`calloc`/`realloc` are wrapped into it and newlib hands out
   almost nothing more.
-- **MD/DOOM's debug flash is nearly full** (~1.7 K left of the 372 K
-  `FLASH` region; release has ~15 K, and the other games at least 13 K).
+- **MD/DOOM's debug flash is nearly full** (~800 B left of the 372 K
+  `FLASH` region; release has ~14 K, and the other games at least 12 K).
   Trimming got it this far: `DPRINTF` gives the file and line but not the
   function, the boot prints nothing that the linker script says, FatFs's
   unused features are off in `ff/ffconf.h`, `I_Error` uses `vprintf` rather than

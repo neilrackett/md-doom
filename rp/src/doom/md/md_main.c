@@ -32,6 +32,7 @@
 #endif
 #include "doomtype.h"
 #include "i_system.h"
+#include "md_logo.h"
 #include "md_settings.h"
 #include "v_video.h"
 #include "w_wad.h"
@@ -162,7 +163,8 @@ static void __attribute__((noreturn)) missing_pack_screen(const char *map) {
 
 static const char *s_loading_map;
 static void progress(uint32_t done, uint32_t total) {
-  loading_screen(s_loading_map, done, total);
+  if (MD_LogoUp()) MD_LogoTick();
+  else if (done) loading_screen(s_loading_map, done, total);
 }
 
 static void program_pack(const char *map) {
@@ -175,7 +177,7 @@ static void program_pack(const char *map) {
 #else
   s_music_missing = I_MD_MusicFileMissing(map);
 #endif
-  loading_screen(map, 0, 0);
+  if (!MD_LogoUp()) loading_screen(map, 0, 0);
 
   /* Silence for the duration, and not only for quiet's sake. The mixer
    * reads its samples straight out of the pack window over XIP, and
@@ -267,6 +269,11 @@ void doomgame_start(const char *folder) {
   doom_video_init();
   doom_video_set_playpal(s_boot_pal);
 
+  /* Under the logo from here until the game's first frame (MD_LogoFinish,
+   * in I_InitGraphics). Any key ends it, so Esc has to be the game's. */
+  I_Init();
+  MD_LogoStart();
+
   /* Boot into E1M1. If flash still holds it from last time, skip the
    * (several seconds of) programming. */
   read_pack_map();
@@ -288,7 +295,6 @@ void doomgame_start(const char *folder) {
   }
 
   DPRINTF("D_DoomMain\n");
-  I_Init();
 #if RAVEN
   HX_Main();
 #else

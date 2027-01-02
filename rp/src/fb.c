@@ -91,9 +91,6 @@ static volatile uint8_t s_part_acked;   /* the last part ack's sequence byte */
 static volatile uint32_t s_part_acks;   /* how many part acks so far */
 static volatile uint8_t s_rows_per_vbl;
 
-/* Boot splash, painted once by fb_init (defined below). */
-static void fb_render_frame(void);
-
 /* Frames published so far; also the value written to the cart-side
  * dirty-frame counter the m68k VBL loop compares against
  * (fb_frame_done). */
@@ -135,44 +132,18 @@ int fb_init(const struct FB_MODE *mode) {
   /* Launch Core 1 with the chunky-to-planar bottom-half worker. */
   fb_chunked_init();
 
-  /* Paint the boot splash + run the conversion once so the cart
-   * framebuffer is in a deterministic state before the main loop
-   * spins up. */
-  fb_render_frame();
+  font_set_font(&font8x8);
+
+  /* Publish one frame, black as palette_init's colours all are, so that
+   * the ST has something deterministic to blit before the app, which owns
+   * every frame from there on, is up. */
+  fb_chunked_clear(0);
+  fb_publish();
 
   DPRINTF("FB: %dx%d, %d bpp at %p (size=%u)\n", fb_screen.width,
           fb_screen.height, fb_screen.color_bits, fb_screen.framebuffer,
           (unsigned int)CART_FRAMEBUFFER_SIZE);
   return 0;
-}
-
-/* Boot splash rendered via the chunked path.
- *
- * fb_font writes directly into fb_chunked_buffer (one byte
- * per pixel, palette index in low nibble); fb_chunky_to_planar publishes
- * the whole buffer into the cart FB. The app (doomapp.c) owns every
- * frame after boot -- these two entry points only paint the one splash
- * frame fb_init needs so the ST has something deterministic to blit
- * before the app is up. */
-
-static void fb_render_static(void) {
-  font_set_font(&font8x8);
-  font_set_color(0);
-  font_set_border(0, 0);
-  font_align(FONT_ALIGN_CENTER);
-
-  font_move(160, 88);
-  font_print("MD/" GAME_NAME);
-  font_move(160, 104);
-  font_print("STARTING UP...");
-}
-
-static void fb_render_frame(void) {
-  /* Black background (palette index 15 on the default palette; the app
-   * replaces the palette once it is running). */
-  fb_chunked_clear(15);
-  fb_render_static();
-  fb_publish();
 }
 
 /* ROM3 ring dispatch: route each captured cart-bus read to the IKBD
@@ -319,8 +290,8 @@ void fb_frame_done(void) {
 
 /* ST high res: 640x400 at one bit a pixel, and no palette, so each pen
  * is drawn as black ink or white paper by its brightness in the cart
- * palette slot, every pixel doubled both ways. Only the boot splash
- * (and the test card) come this way; the game's frames are doom_video's.
+ * palette slot, every pixel doubled both ways. Only fb_init's black
+ * frame (and the test card) come this way; the game's frames are doom_video's.
  * One core: it is not on any per-frame path that matters. */
 static void fb_chunky_to_mono(uint8_t *cart) {
   const uint16_t *pal = (const uint16_t *)((uintptr_t)&__rom_in_ram_start__ +
@@ -570,7 +541,7 @@ void fb_eight_melt_step(const int16_t *y) {
 }
 
 /* The framework's 16 ST colours (palette_set) as the first 16 of 256,
- * the rest black: the boot splash and the test card. An STE colour
+ * the rest black: fb_init's frame and the test card. An STE colour
  * nibble keeps its lowest bit in bit 3. */
 static void fb_eight_st_palette(uint16_t *slot) {
   const uint16_t *pal = (const uint16_t *)((uintptr_t)&__rom_in_ram_start__ +
