@@ -69,7 +69,15 @@ static inline void __not_in_flash_func(font_align)(
 
 /* Print a pre-formatted string; there are no printf-family helpers
  * here, callers format with snprintf first. */
-void __not_in_flash_func(font_print)(const char *text);
+void font_print(const char *text);
+
+/* Draw `text`, all of it on the screen and in the font, with its top left
+ * corner at `x`,`y` and in any of the frame's 256 colours. `step` and
+ * `down` are how far apart in the frame a glyph's columns and its rows
+ * are: 1 and FB_CHUNKED_W, or -FB_CHUNKED_W and 1 for text that reads
+ * upwards, whose first pixel is at the bottom left. */
+void font_draw(int x, int y, uint8_t colour, const char *text, int step,
+               int down);
 
 /* The built-in 8x8 font (font8x8.h, instantiated in fb.c). */
 extern const struct FB_FONT font8x8;

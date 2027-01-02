@@ -9,6 +9,8 @@
 #ifndef EMUL_H
 #define EMUL_H
 
+#include <stdbool.h>
+
 /**
  * @brief
  *
@@ -28,6 +30,12 @@ void emul_quit_to_desktop(void);
  * Shared by both routes out of a session: the quit to the desktop and
  * the jump to the Booster. */
 void emul_request_st_reset(void);
+
+/* AUTO START, from the settings: whether the cartridge starts the game as
+ * the ST boots, or leaves it to be run from the desktop. Changing it here
+ * only tells the cartridge; saving it is md_main.c's. */
+bool emul_get_auto_start(void);
+void emul_set_auto_start(bool on);
 
 void emul_start();
 

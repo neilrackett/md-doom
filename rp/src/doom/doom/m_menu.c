@@ -36,6 +36,7 @@
 #include "i_timer.h"
 #include "i_video.h"
 #include "m_misc.h"
+#include "md_settings.h"
 #include "v_video.h"
 #include "w_wad.h"
 #include "z_zone.h"
@@ -1113,6 +1114,18 @@ void M_MusicVol(int choice)
 //
 void M_DrawMainMenu(void)
 {
+#if MDDOOM
+    /* MD/DOOM: where the settings box is. The font's * is a diamond, so it
+     * gets another. */
+    if (gamestate == GS_DEMOSCREEN)
+    {
+        static const char hint[] = "KEYPAD    FOR SETTINGS";
+        const int x = (SCREENWIDTH - M_StringWidth(hint)) / 2;
+
+        M_WriteText(x, MD_SETTINGS_HINT_Y, hint);
+        MD_SettingsStar(x + M_StringWidth("KEYPAD "));
+    }
+#endif
     V_DrawPatchDirect(94, 2,
                       VPATCH_HANDLE(VPATCH_NAME(M_DOOM)));
 }
@@ -1849,6 +1862,49 @@ static boolean IsNullKey(int key)
         || key == KEY_SCRLCK || key == KEY_NUMLOCK;
 }
 
+#if MDDOOM
+static boolean M_SetScreenBlocks(int want)
+{
+    if (screenblocks == want)
+        return false;
+    screenblocks = want;
+    R_SetViewSize(screenblocks, detailLevel);
+    I_MD_SaveSettings();
+    return true;
+}
+
+static void M_SettingsKey(int key)
+{
+    switch (MD_SettingsKey(key))
+    {
+        case MD_SETTINGS_NOTHING:
+            break;
+        case MD_SETTINGS_MOVED:
+            S_StartUnpositionedSound(sfx_pstop);
+            break;
+        case MD_SETTINGS_RESIZE:
+            M_SetScreenBlocks(screenblocks == 11 ? 10 : 11);
+            // fall through
+        case MD_SETTINGS_CHANGED:
+            S_StartUnpositionedSound(sfx_stnmov);
+            break;
+        case MD_SETTINGS_CHOSE:
+            S_StartUnpositionedSound(sfx_pistol);
+            break;
+        case MD_SETTINGS_LEFT:
+            M_ClearMenus();
+            // fall through
+        case MD_SETTINGS_CLOSED:
+            S_StartUnpositionedSound(sfx_swtchx);
+            break;
+        case MD_SETTINGS_QUIT:
+            S_StartUnpositionedSound(sfx_swtchn);
+            M_QuitDOOM(0);
+            break;
+    }
+}
+#endif
+
 //
 // CONTROL PANEL
 //
@@ -2145,6 +2201,21 @@ boolean M_Responder (event_t* ev)
 	return true;
     }
 
+#if MDDOOM
+    if (MD_SettingsUp())
+    {
+        M_SettingsKey(key);
+        return true;
+    }
+    if (key == MD_KEY_SETTINGS)
+    {
+        MD_SettingsOpen(menuactive);
+        M_StartControlPanel();
+        S_StartUnpositionedSound(sfx_swtchn);
+        return true;
+    }
+#endif
+
 #if !NO_SCREENSHOT
     if ((devparm && key == key_menu_help) ||
         (key != 0 && key == key_menu_screenshot))
@@ -2185,15 +2256,8 @@ boolean M_Responder (event_t* ev)
         {
             if (automapactive)
                 return false;
-            extern void I_MD_SaveVideoSettings(void);
-            int want = (key == key_menu_incscreen) ? 11 : 10;
-            if (screenblocks != want)
-            {
-                screenblocks = want;
-                R_SetViewSize(screenblocks, detailLevel);
+            if (M_SetScreenBlocks((key == key_menu_incscreen) ? 11 : 10))
                 S_StartUnpositionedSound(sfx_stnmov);
-                I_MD_SaveVideoSettings();
-            }
             return true;
         }
         else
@@ -2559,6 +2623,10 @@ void M_Drawer (void)
 
     if (!menuactive)
 	return;
+#if MDDOOM
+    if (MD_SettingsUp())
+	return;
+#endif
 
     if (currentMenu->routine)
 	currentMenu->routine();         // call Draw routine

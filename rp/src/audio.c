@@ -116,12 +116,13 @@ static bool s_tt;
 
 bool audio_has_tt_speaker(void) { return s_tt; }
 
-bool audio_toggle_tt_speaker(void) {
-  volatile uint16_t *w =
-      (volatile uint16_t *)((uint8_t *)&__rom_in_ram_start__ + CART_SPEAKER_OFFSET);
-  *w = *w ? 0u : 1u;
-  return *w != 0u;
+static volatile uint16_t *speaker_word(void) {
+  return (volatile uint16_t *)((uint8_t *)&__rom_in_ram_start__ + CART_SPEAKER_OFFSET);
 }
+
+bool audio_get_tt_speaker(void) { return *speaker_word() != 0u; }
+
+void audio_set_tt_speaker(bool on) { *speaker_word() = on; }
 
 void audio_consume_rom3_sample(uint16_t addr_lsb) {
   const uint16_t window = addr_lsb & AUDIO_WINDOW_HIMASK;

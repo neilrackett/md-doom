@@ -73,32 +73,8 @@ int main() {
   DPRINTF("FLASH SPI CLKDIV: %i\n", PICO_FLASH_SPI_CLKDIV);
   DPRINTF("PICO_FLASH_SIZE_BYTES: %i\n", PICO_FLASH_SIZE_BYTES);
 
-  // Show information about the flash memory layout
-  unsigned int flashLength = (unsigned int)&_booster_app_flash_start -
-                             (unsigned int)&__flash_binary_start;
-  unsigned int boosterFlashLength = (unsigned int)&_config_flash_start -
-                                    (unsigned int)&_booster_app_flash_start;
-  unsigned int configFlashLength = (unsigned int)&_global_lookup_flash_start -
-                                   (unsigned int)&_config_flash_start;
-  unsigned int globalLookupFlashLength = FLASH_SECTOR_SIZE;
-  unsigned int globalConfigFlashLength = FLASH_SECTOR_SIZE;
-  unsigned int romInRamLength = ROM_SIZE_BYTES * ROM_BANKS;
-  unsigned int packFlashLength = pack_flash_size();
-
-  DPRINTF("Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&__flash_binary_start, flashLength);
-  DPRINTF("Pack flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_pack_flash_start, packFlashLength);
-  DPRINTF("Booster Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_booster_app_flash_start, boosterFlashLength);
-  DPRINTF("Config Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_config_flash_start, configFlashLength);
-  DPRINTF("Global Lookup Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_global_lookup_flash_start, globalLookupFlashLength);
-  DPRINTF("Global Config Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_global_config_flash_start, globalConfigFlashLength);
-  DPRINTF("ROM in RAM start: 0x%X, length: %u bytes\n",
-          (unsigned int)&__rom_in_ram_start__, romInRamLength);
+  // The flash's layout is memmap_rp.ld's: a debug build has no room to
+  // print it.
 
 #endif
 

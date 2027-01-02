@@ -5,12 +5,17 @@
 
 #include "include/aconfig.h"
 
-// Per-app settings: the pack folder and the saved video options.
-static SettingsConfigEntry defaultEntries[] = {
+// Per-app settings: the pack folder and what the settings box (doom/md/
+// md_settings.c) remembers. New ones go at the end: see AGENTS.md. const, to
+// stay in flash: each takes 127 bytes.
+static const SettingsConfigEntry defaultEntries[] = {
     {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, GAME_FOLDER},
     {ACONFIG_PARAM_MODE, SETTINGS_TYPE_INT, "255"},  // 255: Menu mode
     {ACONFIG_PARAM_DITHER, SETTINGS_TYPE_INT, "2"},   // 4x4 Bayer
     {ACONFIG_PARAM_SCRNSIZE, SETTINGS_TYPE_INT, "10"},  // view + status bar
+    {ACONFIG_PARAM_TIMINGS, SETTINGS_TYPE_BOOL, "false"},
+    {ACONFIG_PARAM_TT_SPEAKER, SETTINGS_TYPE_BOOL, "false"},
+    {ACONFIG_PARAM_AUTO_START, SETTINGS_TYPE_BOOL, "true"},
 };
 
 // Create a global context for our settings
@@ -152,3 +157,8 @@ int aconfig_init(const char *currentAppId) {
 }
 
 SettingsContext *aconfig_getContext(void) { return &gSettingsCtx; }
+
+bool aconfig_getBool(const char *key) {
+  const SettingsConfigEntry *entry = settings_find_entry(&gSettingsCtx, key);
+  return entry != NULL && strcmp(entry->value, "true") == 0;
+}

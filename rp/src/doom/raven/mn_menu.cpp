@@ -26,6 +26,7 @@
 #include <ctype.h>
 #include "am_map.h"
 #include "hx_main.h"
+#include "md_settings.h"
 #include "p_local.h"
 #include "r_local.h"
 #include "s_sound.h"
@@ -167,7 +168,8 @@ static int8_t quickload;
 
 // TEXT --------------------------------------------------------------------
 
-static int DrText(const char *text, int x, int y, int font, int last, int space, boolean draw)
+// how: as V_DrawPatchN has it, or -1 to only measure it
+static int DrText(const char *text, int x, int y, int font, int last, int space, int how)
 {
 #if STRIFE
     const int apart = 0;
@@ -187,8 +189,8 @@ static int DrText(const char *text, int x, int y, int font, int last, int space,
             x += space;
             continue;
         }
-        if (draw)
-            V_DrawPatch(x, y, patch);
+        if (how >= 0)
+            V_DrawPatchN(x, y, patch, how);
         x += vpatch_width(resolve_vpatch_handle(patch)) + apart;
     }
     return x;
@@ -196,29 +198,29 @@ static int DrText(const char *text, int x, int y, int font, int last, int space,
 
 void MN_DrTextA(const char *text, int x, int y)
 {
-    DrText(text, x, y, VPATCH_FONTA, VPATCH_FONTA_LAST, 5, true);
+    DrText(text, x, y, VPATCH_FONTA, VPATCH_FONTA_LAST, 5, 0);
 }
 
 #if HEXEN
 void MN_DrTextAYellow(const char *text, int x, int y)
 {
-    DrText(text, x, y, VPATCH_FONTAY, VPATCH_FONTAY_LAST, 5, true);
+    DrText(text, x, y, VPATCH_FONTAY, VPATCH_FONTAY_LAST, 5, 0);
 }
 #endif
 
 int MN_TextAWidth(const char *text)
 {
-    return DrText(text, 0, 0, VPATCH_FONTA, VPATCH_FONTA_LAST, 5, false);
+    return DrText(text, 0, 0, VPATCH_FONTA, VPATCH_FONTA_LAST, 5, -1);
 }
 
 void MN_DrTextB(const char *text, int x, int y)
 {
-    DrText(text, x, y, VPATCH_FONTB, VPATCH_FONTB_LAST, 8, true);
+    DrText(text, x, y, VPATCH_FONTB, VPATCH_FONTB_LAST, 8, 0);
 }
 
 int MN_TextBWidth(const char *text)
 {
-    return DrText(text, 0, 0, VPATCH_FONTB, VPATCH_FONTB_LAST, 5, false);
+    return DrText(text, 0, 0, VPATCH_FONTB, VPATCH_FONTB_LAST, 5, -1);
 }
 
 void MN_DrCenteredA(const char *text, int y)
@@ -404,14 +406,31 @@ static void SCVoiceVolume(int option)
 static void SCScreenSize(int option)
 {
     R_SetViewSize(option == RIGHT_DIR ? 11 : 10, 0);
-    I_MD_SaveVideoSettings();
+    I_MD_SaveSettings();
 }
 
 // DRAWING -----------------------------------------------------------------
 
+// Where the settings box is. Strife's * is a diamond, so it gets another.
+static void DrawSettingsHint(void)
+{
+#if STRIFE
+    static const char text[] = "KEYPAD    FOR SETTINGS";
+
+    MN_DrCenteredA(text, MD_SETTINGS_HINT_Y);
+    MD_SettingsStar(161 - MN_TextAWidth(text) / 2 + MN_TextAWidth("KEYPAD "));
+#else
+    static const char text[] = "KEYPAD * FOR SETTINGS";
+
+    DrText(text, 160 - MN_TextAWidth(text) / 2, MD_SETTINGS_HINT_Y, VPATCH_FONTA, VPATCH_FONTA_LAST, 5, HX_PATCH_MENU);
+#endif
+}
+
 // These are only in the title pages' pack, like the classes' pictures.
 static void DrawMainMenu(void)
 {
+    if (gamestate == GS_DEMOSCREEN)
+        DrawSettingsHint();
 #if STRIFE
     if (vpatch_present(VPATCH_M_STRIFE))
         V_DrawPatch(84, 2, VPATCH_M_STRIFE);
@@ -771,7 +790,7 @@ void MN_Drawer(void)
         else if (typeofask == ASK_QUICKSAVE || typeofask == ASK_QUICKLOAD)
             MN_DrCenteredA(SlotText[(typeofask == ASK_QUICKSAVE ? quicksave : quickload) - 1], 90);
     }
-    if (!MenuActive)
+    if (!MenuActive || MD_SettingsUp())
         return;
     if (InfoType)
     {
@@ -982,6 +1001,37 @@ static void EditName(event_t *event)
     text[slotptr + 1] = 0;
 }
 
+static void SettingsKey(int key)
+{
+    switch (MD_SettingsKey(key))
+    {
+        case MD_SETTINGS_NOTHING:
+            break;
+        case MD_SETTINGS_MOVED:
+            S_StartSound(NULL, SFX_MOVE);
+            break;
+        case MD_SETTINGS_RESIZE:
+            SCScreenSize(screenblocks == 11 ? LEFT_DIR : RIGHT_DIR);
+            // fall through
+        case MD_SETTINGS_CHANGED:
+            S_StartSound(NULL, SFX_SLIDE);
+            break;
+        case MD_SETTINGS_CHOSE:
+            S_StartSound(NULL, SFX_CHOOSE);
+            break;
+        case MD_SETTINGS_CLOSED:
+            S_StartSound(NULL, SFX_BACK);
+            break;
+        case MD_SETTINGS_LEFT:
+            MN_DeactivateMenu();
+            break;
+        case MD_SETTINGS_QUIT:
+            SCQuitGame(0);
+            S_StartSound(NULL, SFX_ASK);
+            break;
+    }
+}
+
 boolean MN_Responder(event_t *event)
 {
     const int key = event->data1;
@@ -1004,6 +1054,20 @@ boolean MN_Responder(event_t *event)
     if (typeofask)
     {
         Answer(key);
+        return true;
+    }
+    if (MD_SettingsUp())
+    {
+        SettingsKey(key);
+        return true;
+    }
+    if (key == MD_KEY_SETTINGS && !FileMenuKeySteal)
+    {
+        MD_SettingsOpen(MenuActive);
+        if (MenuActive)
+            S_StartSound(NULL, SFX_OPEN);
+        else
+            MN_ActivateMenu();
         return true;
     }
     if (!MenuActive)

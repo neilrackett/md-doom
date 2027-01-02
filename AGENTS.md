@@ -224,7 +224,7 @@ The Atari ST sees a 64 KB window at `$FA0000`–`$FAFFFF` (mirrored RP-side at `
 | `$FA4000` | `CMD_MAGIC_SENTINEL_ADDR` | 4 B | RP→m68k command word (`CMD_NOP`, `CMD_RESET`, `CMD_BOOT_GEM`, `CMD_START`). |
 | `$FA4004` | (reserved) | 8 B | Former handshake slots; unused. |
 | `$FA400C` | `FB_FRAME_COUNTER_ADDR` | 4 B | RP-incremented dirty-frame counter; `userfw.s` only blits when this changes. |
-| `$FA4010` | `SHARED_VARIABLES` | 240 B | 60 × 4 B indexed slots. Slot 0 is the skip-autostart word, slot 1 hands the YM to the music without DMA sound (`CART_YM_MUSIC_OFFSET`), slot 2 says the frame has a status-bar palette (`CART_SPLIT_OFFSET`), slot 3 is the 256-colour part sequence and index (`CART_PART_SEQ_OFFSET`/`CART_PART_IDX_OFFSET`; the index also says the new frame for a melt, `CART_PART_TO_N`, or a melt step, `CART_PART_MELT`), slot 4 the 256-colour palette's sequence (`CART_PAL8_SEQ_OFFSET`), slot 5 the TT speaker (`CART_SPEAKER_OFFSET`), slot 6 the gamepad's rumble (`CART_RUMBLE_OFFSET`). **Slots 12–19 are the palette below and 20–27 (`$FA4060`, `CART_HUD_PALETTE_OFFSET`) the status bar's — not free.** |
+| `$FA4010` | `SHARED_VARIABLES` | 240 B | 60 × 4 B indexed slots. Slot 0 is the skip-autostart word, slot 1 hands the YM to the music without DMA sound (`CART_YM_MUSIC_OFFSET`), slot 2 says the frame has a status-bar palette (`CART_SPLIT_OFFSET`), slot 3 is the 256-colour part sequence and index (`CART_PART_SEQ_OFFSET`/`CART_PART_IDX_OFFSET`; the index also says the new frame for a melt, `CART_PART_TO_N`, or a melt step, `CART_PART_MELT`), slot 4 the 256-colour palette's sequence (`CART_PAL8_SEQ_OFFSET`), slot 5 the TT speaker (`CART_SPEAKER_OFFSET`), slot 6 the gamepad's rumble (`CART_RUMBLE_OFFSET`), slot 7 AUTO START being off (`CART_NO_AUTOSTART_OFFSET`). **Slots 12–19 are the palette below and 20–27 (`$FA4060`, `CART_HUD_PALETTE_OFFSET`) the status bar's — not free.** |
 | `$FA4040` | `PALETTE` (`CART_PALETTE_OFFSET`) | 32 B | 16 ST colour words (`0000.0RRR.0GGG.0BBB`, STE low bit in bit 3 of each nibble). The m68k latches them into `UFW_PAL_LATCH` ($77F20) as it starts each copy and applies the latch to `$FFFF8240..$FFFF825E` at the next VBL, with the page; `doom_video.c` writes them via `palette_set()` in the publish window only. |
 | `$FA4100` | `AUDIO_BUFFER_ADDR` | 1024 B | Audio buffer, refilled by the RP once per VBL in whichever format the detected back-end wants. Its last 32 bytes (`$FA44E0`, `CART_YM_PACKET_OFFSET`) are the YM music registers. With DMA sound only the first 512 are samples, and in 256 colours the second half (`$FA4300`, `CART_PAL8_OFFSET`) is the palette, which is why userfw skips the YM packet in that mode. |
 | `$FA4500` | `APP_FREE_ADDR` | ~15.5 KB | Contiguous arena, ends at FRAMEBUFFER. The ST never reads it, so the `CART_APP_FREE` linker region overlays it and RP-side buffers are parked there (`__cart_app_free`) — see "Memory layout". |
@@ -236,7 +236,7 @@ The Atari ST sees a 64 KB window at `$FA0000`–`$FAFFFF` (mirrored RP-side at `
 - `fb.c` / `fb.h` — owns the 32 KB planar framebuffer at `$FA8300` + boot splash. `fb_publish()` = `fb_wait_blit_ack()` + `fb_chunky_to_planar()` + `fb_frame_done()`; the two bracketing calls are public for `doom_video_publish`. `fb_rom3_dispatch` routes ROM3 samples to ikbd / xpadin / audio / VBL-sync.
 - `fb_chunked.c` / `fb_chunked.h` — `fb_chunked_buffer` (64 KB, also Doom's video buffer) + the Core 1 job dispatcher (`fb_core1_dispatch` / `fb_core1_wait`, one dispatch per wait, never straddling a publish) + `fb_core1_park` / `fb_core1_unpark` (hold Core 1 in RAM, interrupts masked, while flash is programmed; `fb_core1_park` returns only once Core 1 has acknowledged, and like any dispatch it must be called with no job outstanding -- in the game that means the tics phase or the end of `I_MD_PresentFrame`, never from the input poll, which the renderer runs mid-frame).
 - `fb_chunked_asm.S` — the Thumb c2p worker (`fb_c2p_half`) and the chunk-reversed copy (`fb_chunk_reverse_copy48`).
-- `fb_font.c` — text into the chunked buffer. Note `font_set_color` masks to 4 bits (the framework's 16-colour assumption), so on the Doom path text can only use PLAYPAL indices 0..15 — the test palette keeps a grey ramp there for that reason.
+- `fb_font.c` — text into the chunked buffer: `font_print` for the firmware's own screens, and `font_draw`, in any colour and across or up the screen, for the settings box. Neither clips. Note `font_set_color` masks to 4 bits (the framework's 16-colour assumption), so on the Doom path `font_print` can only use PLAYPAL indices 0..15 — the test palette keeps a grey ramp there for that reason.
 - `doom_video.c` / `doom_input.c` / `doom_sound.c` / `pack.c` / `doomapp.c` — the app layer; see "MD/DOOM" below.
 - `romemul.c` / `romemul.pio` — the cartridge ROM bus emulator (PIO + DMA, no CPU). `commemul.c` / `commemul.pio` — the ROM3 capture ring.
 - `gconfig.c` / `aconfig.c` — global vs per-app configuration in dedicated flash sectors, on top of `settings/`. `aconfig.c`'s `FOLDER` (default `/doom`) is where packs live on the SD card. **Do not trim the global-config defaults** — they mirror the Booster app.
@@ -248,7 +248,7 @@ The RP2040's 2 MB flash is sliced into named regions, and code is responsible fo
 
 | Region | Origin | Length | Purpose |
 | --- | --- | --- | --- |
-| `FLASH` | `0x10000000` | 372 K | App code (~342 K release / ~379 K debug at v0.2.2 -- debug has ~2 K left; trim its printf chatter before moving the pack boundary) |
+| `FLASH` | `0x10000000` | 372 K | App code (~357 K release / ~370 K debug: debug has ~1.7 K left; trim its printf chatter before moving the pack boundary) |
 | `PACK_FLASH` | `0x1005D000` | 780 K | The current level's asset pack, programmed from SD (see below). MD/Hexen's, MD/Heretic's and MD/Strife's builds move this boundary up by 64 K (`__raven_code`): 436 K of code and 716 K at `0x1006D000`, repeated in `emu/shim/constants.h` |
 | `BOOSTER_APP_FLASH` | `0x10120000` | 768 K | Reserved for the Booster app (do not write from this app) |
 | `CONFIG_FLASH` | `0x101E0000` | 120 K | 30 sectors of per-app config |
@@ -454,9 +454,10 @@ brightness falls into three steps the same way. Measured
 on hardware the whole LUT + c2p pass takes ~2.1 ms with Bayer and ~3.4 ms
 with blue noise, against the m68k's ~3 ms post-blit slack — blue noise is
 over, and no tearing has been reported yet, but it is the first suspect if
-any is. (A 4×4 clustered-dot "halftone" went in v1.0.24.) Keypad `*`
-cycles the modes in-game and the choice is saved in the app config
-(`DITHER`, `aconfig.c`, by number) and restored at boot. **Settings
+any is. (A 4×4 clustered-dot "halftone" went in v1.0.24.) The settings
+box has the choice (`md_settings.c`), and keypad `/` in Doom and Heretic,
+and it is saved in the app config (`DITHER`, `aconfig.c`, by number) and
+restored at boot. **Settings
 are not migrated**: when saved ones would no longer mean the same, raise
 `ACONFIG_VERSION_NUMBER` (`aconfig.h`; 2 since v1.0.24, when the palette
 choice went and the dithers were renumbered), and a config saved under
@@ -464,7 +465,9 @@ another version gives way to `aconfig.c`'s defaults at the next boot,
 through `main.c`'s first-run path. Never just delete a key from the
 defaults without raising it: the settings library reads back only as
 many stored entries as there are defaults, in stored order, so the keys
-after it would be lost.
+after it would be lost. A new key goes at the end of the defaults and
+needs no new version: an older config has the default for it, and an
+older release skips it.
 A colour is drawn as a mix of up to three pens, each on its share of the
 4×4 cells, darkest first so that one shade's dots line up with the next's;
 the LUT is per cell, so a third pen costs nothing per pixel. **The mix is
@@ -571,7 +574,8 @@ stack (`$6EF00..$6F800`: 256 B of state, the palette latch, TOS's
 palette; the image guard at the end of `userfw.s` keeps the code
 below it), the two 16-colour pages' first 32,000 B are the melt's
 new-frame buffer, and the DMA sound buffers and the rest of
-`$6C000..$80000` do what they always did. Keypad `*` does nothing.
+`$6C000..$80000` do what they always did. There is no dither to choose:
+keypad `/` does nothing and the settings box leaves it out.
 **The melt is the ST's** (cart_shared.h, "the melt"): the RP has no room
 for the old picture, but the ST has it on screen. `doom_video_wipe_begin`
 sends the new frame first, as two parts with `CART_PART_TO_N`, into the
@@ -622,6 +626,7 @@ cursor cluster. `doom_input_poll_joystick()` returns the Xpad pad
 (`xpadin.c`: the `XPAD_*` buttons, the left stick and the right one's X)
 with the port-1 joystick added as its d-pad, and its fire, which is also
 the right mouse button, as `DOOM_INPUT_FIRE`.
+Keypad `*` is the key `*`, which the menus open the settings box for.
 `md/i_input.c` posts the keys as `ev_keydown`/`ev_keyup` and turns the
 pad's buttons into key presses on their edges, through `s_pad_keys`: a
 row each for play, a menu and a yes/no message, so South is use, Enter
@@ -753,12 +758,13 @@ from.
   `D_Display` does.
 - `md/i_input.c` — `I_GetEvent` = `ikbd_clear_command` + `fb_pump_rom3` +
   `ikbd_pump`, keys through `doom_input_translate`, the pad's and
-  joystick's buttons as edge-triggered key events (see "Input"). Keypad `*`
-  asks for the next dither mode with a HUD message, as
-  the DOOM Accelerator did. Only the choice is recorded: the LUT rebuild
+  joystick's buttons as edge-triggered key events (see "Input"). Keypad `/`
+  asks for the next dither mode with a HUD message, in Doom and Heretic
+  only: to Hexen it is jump and to Strife the last message again. Only the
+  choice is recorded: the LUT rebuild
   and the settings write both happen from `I_MD_PresentFrame`
-  (`I_MD_ApplyVideoMode`, then `I_MD_SaveVideoSettings` →
-  `I_MD_FlushVideoSettings` in `md_main.c`), because the input poll also
+  (`I_MD_ApplyVideoMode`, then `I_MD_SaveSettings` →
+  `I_MD_FlushSettings` in `md_main.c`), because the input poll also
   runs mid-frame from the renderer, where a millisecond of LUT rebuild
   on the renderer's own deep stack has no business being. In debug
   builds keypad `-` cycles the audio
@@ -766,9 +772,39 @@ from.
   mid-frame (`NetUpdate`), so nothing in it may park Core 1 or touch
   flash. ESC auto-exit is off; quitting is `I_Quit` →
   `ikbd_request_boot_gem()`.
-- **TT speaker** (keypad `(`, ported from MD/Speccy, MD/Lynx and
-  MD/MJPEG). On a TT only, keypad `(` turns the internal speaker on or
-  off, with a HUD message; it is off at every start and not saved.
+- **The settings box** (`md/md_settings.c`, keypad `*`, or a pad's Select
+  in a menu). The same in all four games, and laid out as MD/Lynx's and
+  MD/MegaDrive's menus are; each game keeps its own Esc menu as well.
+  `MD_SettingsDraw()` draws it, TIMINGS' frame rate and the hint's star
+  straight into the 320×200 frame with the firmware's `font8x8`, in
+  `I_MD_PresentFrame` after the vpatch overlays, so it takes no RAM and
+  every screen mode has it. It keeps clear of each game's status bar,
+  which has a palette of its own in 16 colours. The menu code
+  (`M_Responder`, `MN_Responder`) passes it keys once the game's own
+  questions and save names have had theirs, and acts on what
+  `MD_SettingsKey()` returns: the sounds, the view's size and the quit
+  question are the game's. The game's menu is open behind it
+  (`MD_SettingsUp()` keeps it from being drawn), which pauses the game and
+  gives a pad its menu buttons. To add a setting: an item in
+  `md_settings.c`, a key at the end of `aconfig.c`, and its load and save
+  in `md_main.c`. The hint is on the main menu over the title pages only.
+  Heretic's and Hexen's small fonts are grey, so it is drawn with the
+  repeat `HX_PATCH_MENU`, which `v_video.c` takes as the menu's colour;
+  Doom's and Strife's have a diamond for a `*`, so `MD_SettingsStar()`
+  draws them another.
+- **AUTO START** (the settings box, as MD/MegaDrive has it). Off, slot 7
+  is set before the ST can look (`emul_start`, `emul_set_auto_start`) and
+  `main.s` says how to run the game and lets TOS boot on, unless Shift is
+  held, which starts it: Shift is always the other one. That comes before
+  the resolution is touched. `restore_cart_image()` keeps the word, as
+  the ST reads it again at every reset, and with it off `emul_start`
+  waits for the relocation for good (`FB_WAIT_FOREVER`) rather than 15
+  seconds, so that a game run later from the desktop still gets the
+  cartridge code area's memory.
+- **TT speaker** (keypad `(` and the settings box, ported from MD/Speccy,
+  MD/Lynx and MD/MJPEG). On a TT only, keypad `(` turns the internal
+  speaker on or off, with a HUD message; it is off until turned on, and
+  saved.
   **Setting bit 6 of the YM's port A switches it off**; TOS leaves the
   bit clear, with the speaker on. That is the Booster's polarity
   (`rp2-booster-bootloader`, `term/atarist/src/main.s`), and a real TT
@@ -778,7 +814,7 @@ from.
   Falcon without checking its polarity.
   `userfw.s` finds a TT from `_MCH` (high word 2) and adds 2 to the
   sound report (`UFW_TT`), which `audio.c` latches
-  (`audio_has_tt_speaker()`); `audio_toggle_tt_speaker()` flips the word
+  (`audio_has_tt_speaker()`); `audio_set_tt_speaker()` sets the word
   in shared slot 5 (`CART_SPEAKER_OFFSET`, `$FA4024`), zero, as the
   region starts, being off. `ufw_speaker_apply`, called each VBL from
   `.after_copy` (so every mode has it), read-modify-writes port A at
@@ -814,9 +850,12 @@ from.
   *names* need no fixing up: `whd_gen` numbers them identically in every
   pack and `R_TextureNumForName` is the identity here, so the switch and
   animation tables built once in `P_Init` stay valid. Anything resolved
-  by **lump lookup** before `P_SetupLevel`, though, is suspect. It also reads the saved dither and screen size at boot and
-  owns `I_MD_FlushVideoSettings()`, called at the end of
-  `I_MD_PresentFrame` (Core 1 idle) to write them. Save-game slots are
+  by **lump lookup** before `P_SetupLevel`, though, is suspect. It also reads the saved settings at boot and
+  owns `I_MD_FlushSettings()`, called at the end of
+  `I_MD_PresentFrame` (Core 1 idle) to write them, half a second after
+  the last change: each write erases a sector with the interrupts off,
+  and a direction held on a gamepad steps the dither eight times a second.
+  Save-game slots are
   stubbed to "none".
 - `md/md_prof.c` — debug-only per-phase frame timer (tics / render / pre /
   cols / join / overlay / present), marked from `d_main.c` and
@@ -931,12 +970,14 @@ revisited in order of visible payoff.
   `ZONE_HEAP_MARGIN` is 2 KB: once the zone exists,
   `malloc`/`calloc`/`realloc` are wrapped into it and newlib hands out
   almost nothing more.
-- **Debug flash is nearly full** (~340 B left of the 372 K `FLASH` region;
-  release has ~36 K). Trimming got it this far: FatFs's unused features
-  are off in `ff/ffconf.h`, `I_Error` uses `vprintf` rather than
+- **MD/DOOM's debug flash is nearly full** (~1.7 K left of the 372 K
+  `FLASH` region; release has ~15 K, and the other games at least 13 K).
+  Trimming got it this far: `DPRINTF` gives the file and line but not the
+  function, the boot prints nothing that the linker script says, FatFs's
+  unused features are off in `ff/ffconf.h`, `I_Error` uses `vprintf` rather than
   `vfprintf(stderr)` (which drags in newlib's float formatter), and
   `ParseIntParameter` / `M_StrToInt` use `strtol` rather than `sscanf`
-  (the scanf family was 12 K). The next addition will not fit.
+  (the scanf family was 12 K). Little more will fit.
 - **A freeze on picking up a clip in E1M2** was seen once on v0.1.x and
   has not recurred since the park handshake and the deferred settings
   write were fixed (v0.2.2); not confirmed fixed.

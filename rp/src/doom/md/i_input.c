@@ -23,6 +23,7 @@
 #include "i_system.h"
 #include "m_argv.h"
 #include "m_controls.h"
+#include "md_settings.h"
 
 #include "audio.h"
 #include "cart_shared.h"
@@ -41,18 +42,18 @@
 #include "ikbd.h"
 #include "pico/time.h"
 
-/* Keypad * cycles the dither mode at run time, as the DOOM Accelerator
- * did, and says so in the HUD. The key means nothing to Doom. */
-#define SCAN_KP_MULTIPLY 0x66
-/* Keypad ( switches a TT's internal speaker, off at every start, as
- * MD/Speccy, MD/Lynx and MD/MJPEG have it. Nothing on another machine. */
+/* Keypad / cycles the dither mode at run time and says so in the HUD,
+ * where it means nothing to the game: to Hexen it is jump and to Strife
+ * the last message again, as the main keys' is. The settings box, on
+ * keypad *, has the dither in all of them (md_settings.h). */
+#define SCAN_KP_DIVIDE 0x65
+/* Keypad ( switches a TT's internal speaker, as MD/Speccy, MD/Lynx and
+ * MD/MJPEG have it. Nothing on another machine. */
 #define SCAN_KP_LPAREN 0x63
 /* Debug builds only: keypad - cycles the audio refill interrupt off /
  * Core 0 / Core 1 for A/B tests. Core 0 stalls the renderer, so a
- * release build must not offer it one key away from *. */
+ * release build must not offer it. */
 #define SCAN_KP_MINUS 0x4A
-
-extern void I_MD_SaveVideoSettings(void);
 
 /* The next dither to switch to, or -1 for "no change". The
  * key is seen from the input poll, which the renderer also runs
@@ -63,11 +64,12 @@ extern void I_MD_SaveVideoSettings(void);
  * frames, with Core 1 idle. */
 static int8_t s_pending_dither = -1;
 
-static void cycle_dither(void) {
-  if (doom_video_eight()) return; /* 256 colours: nothing to dither */
-  int cur = s_pending_dither >= 0 ? s_pending_dither : (int)doom_video_get_dither();
-  s_pending_dither = (int8_t)((cur + 1) % DOOM_VIDEO_DITHER_COUNT);
-  show_message(doom_video_dither_name((doom_video_dither_t)s_pending_dither));
+int I_MD_GetDither(void) {
+  return s_pending_dither >= 0 ? s_pending_dither : (int)doom_video_get_dither();
+}
+
+void I_MD_StepDither(int dir) {
+  s_pending_dither = (int8_t)((I_MD_GetDither() + DOOM_VIDEO_DITHER_COUNT + dir) % DOOM_VIDEO_DITHER_COUNT);
 }
 
 /* Apply a dither change asked for since the last frame. Called from
@@ -76,7 +78,7 @@ void I_MD_ApplyVideoMode(void) {
   if (s_pending_dither < 0) return;
   doom_video_set_dither((doom_video_dither_t)s_pending_dither);
   s_pending_dither = -1;
-  I_MD_SaveVideoSettings(); /* survives the next power-up (written at frame end) */
+  I_MD_SaveSettings(); /* survives the next power-up (written at frame end) */
 }
 
 static bool s_shift_down;
@@ -110,7 +112,8 @@ static void post_key(int key, bool down) {
  * shooters have it: the right trigger fires and South opens doors. East
  * fires too, as drivers do not always know that a pad has no triggers.
  * A pad without sticks has South to fire. At a message North and West
- * are Y and B, the quit prompt's answers. */
+ * are Y and B, the quit prompt's answers. In a menu Select, the map in
+ * play, is the settings box. */
 #define PAD_BUTTONS 15
 #define PAD_DIRECTIONS 4 /* the first four, up to right */
 enum { PAD_PLAY, PAD_PLAY_NO_STICKS, PAD_MENU, PAD_MESSAGE, PAD_CONTEXTS };
@@ -156,7 +159,7 @@ static const uint8_t s_pad_keys[PAD_CONTEXTS][PAD_BUTTONS] = {
      KEY_RCTRL, KEY_TAB, KEY_ESCAPE, KEY_RCTRL},
 #endif
     {KEY_UPARROW, KEY_DOWNARROW, KEY_LEFTARROW, KEY_RIGHTARROW, KEY_ENTER,
-     KEY_BACKSPACE, 0, 0, 0, 0, 0, 0, 0, KEY_ESCAPE, KEY_ENTER},
+     KEY_BACKSPACE, 0, 0, 0, 0, 0, 0, MD_KEY_SETTINGS, KEY_ESCAPE, KEY_ENTER},
     {0, 0, 0, 0, 'y', 'n', 'y', 'b', 0, 0, 0, 0, 0, KEY_ESCAPE, 'y'},
 };
 
@@ -378,13 +381,20 @@ void I_GetEvent(void) {
 
   ikbd_key_event_t k;
   while (ikbd_pop_key(&k)) {
-    if (k.scancode == SCAN_KP_MULTIPLY) {
-      if (k.is_press) cycle_dither();
+#if !HEXEN && !STRIFE
+    if (k.scancode == SCAN_KP_DIVIDE) {
+      if (k.is_press && !doom_video_eight()) { /* 256 colours: nothing to dither */
+        I_MD_StepDither(1);
+        show_message(doom_video_dither_name(I_MD_GetDither()));
+      }
       continue;
     }
+#endif
     if (k.scancode == SCAN_KP_LPAREN) {
       if (k.is_press && audio_has_tt_speaker()) {
-        show_message(audio_toggle_tt_speaker() ? "TT SPEAKER ON" : "TT SPEAKER OFF");
+        audio_set_tt_speaker(!audio_get_tt_speaker());
+        show_message(audio_get_tt_speaker() ? "TT SPEAKER ON" : "TT SPEAKER OFF");
+        I_MD_SaveSettings();
       }
       continue;
     }

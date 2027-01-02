@@ -39,11 +39,8 @@
  #ifndef DPRINTF
  #define DPRINTF(fmt, ...)                                               \
    do {                                                                  \
-     const char *file =                                                  \
-         strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__; \
-     /* printf, not fprintf(stderr) -- see debug.h. */                   \
-     printf("%s:%d:%s(): " fmt "", file, __LINE__, __func__,             \
-            ##__VA_ARGS__);                                              \
+     /* The same as debug.h's. */                                        \
+     printf("%s:%d: " fmt "", __FILE_NAME__, __LINE__, ##__VA_ARGS__);   \
    } while (0)
  #endif
  

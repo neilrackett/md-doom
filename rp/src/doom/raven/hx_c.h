@@ -38,9 +38,10 @@ extern boolean md_booster_quit; /* the menu's Booster item was chosen */
 
 #define resolve_vpatch_handle(handle) \
   ((const patch_t *)W_CacheLumpNum(whd_vpatch_numbers[handle], PU_STATIC))
-/* In place of how often V_DrawPatchN repeats a picture: leave out a quarter
- * or a half of its pixels. Anything less is how many of its rows, a mana
- * vial's, are empty. */
+/* In place of how often V_DrawPatchN repeats a picture: turn its greys to
+ * the colour of the menu's letters, or leave out a quarter or a half of its
+ * pixels. Anything less is how many of its rows, a mana vial's, are empty. */
+#define HX_PATCH_MENU 61
 #define HX_PATCH_FAINT 62
 #define HX_PATCH_FAINTER 63
 /* The packs leave out pictures that their level has no use for. */
@@ -60,7 +61,6 @@ void I_MD_WeaponRumble(int weapon);
 void I_HX_LoadLevelPack(const char *name);
 void I_HX_LoadTitlePack(void);
 const char *I_HX_Folder(void); /* where on the SD card the packs are */
-void I_MD_SaveVideoSettings(void); /* the size of the view was changed */
 
 #ifdef __cplusplus
 }

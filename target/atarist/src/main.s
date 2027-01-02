@@ -40,7 +40,7 @@ ROM4_ADDR			equ $FA0000
 ;   $FA400C  FB_FRAME_COUNTER_ADDR	4 B
 ;   $FA4010  SHARED_VARIABLES		240 B (60 x 4-byte slots. Slots 12..19
 ;					      hold PALETTE_ADDR below and 20..27
-;					      the status bar's; slots 0..5 are
+;					      the status bar's; slots 0..7 are
 ;					      flags (userfw.s); the rest are
 ;					      app-free.)
 ;   $FA4040    PALETTE_ADDR		32 B  (slots 12..19; 16 ST colour words
@@ -146,6 +146,9 @@ SHARED_VARIABLES:         equ (FB_FRAME_COUNTER_ADDR + 4)    ; $FA4010 (60 index
 ; for the autostart to be skipped once, after the user has quit a game.
 ; Mirrored in rp/src/include/cart_shared.h.
 SKIP_AUTOSTART_MAGIC:     equ 'SKIP'
+; Slot 7: a word that is non-zero when AUTO START is off, in the game's
+; settings. Must match CART_NO_AUTOSTART_OFFSET in cart_shared.h.
+NO_AUTOSTART_ADDR:        equ (SHARED_VARIABLES + 28)        ; $FA402C
 
 ROMCMD_START_ADDR:        equ $FB0000					  ; We are going to use ROM3 address
 CMD_MAGIC_NUMBER    	  equ ($ABCD) 					  ; Magic number header to identify a command
@@ -250,19 +253,14 @@ get_screen_base		macro
 					addq.l #2,sp
 					endm
 
-; Check the left or right shift key. If pressed, exit.
-check_shift_keys	macro
+; Either Shift key held: Z clear if so. "Held", not "pressed": a single
+; look at the keys, now.
+test_shift_keys		macro
 					move.w #-1, -(sp)			; Read all key status
 					move.w #$b, -(sp)			; BIOS Get shift key status
 					trap #13
 					addq.l #4,sp
-
-					btst #1,d0					; Left shift skip and boot GEM
-					bne boot_gem
-
-					btst #0,d0					; Right shift skip and boot GEM
-					bne boot_gem
-
+					andi.w #3, d0				; Right (bit 0) or left (bit 1)
 					endm
 
 ; Check the keys pressed
@@ -305,8 +303,7 @@ check_commands		macro
 					beq rom_function			; If it is, jump to the user firmware dispatcher
 
 					; If we are here, the command is a NOP
-					; If the command is a NOP, check the shift keys to bypass the command
-					; check_shift_keys
+					; If the command is a NOP, check the keys to bypass the command
 					check_keys
 .\@bypass:
 					endm
@@ -369,6 +366,17 @@ start_rom_code:
 ; Enable bconin to return shift key status
 	or.b #%1000, _conterm.w
 
+; AUTO START off: say how to start it, and carry on with TOS's boot, in
+; the resolution TOS chose, unless Shift is held, which starts it now.
+	tst.w NO_AUTOSTART_ADDR
+	beq.s .auto_start
+	print banner_txt
+	print msg_run_from_c
+	print msg_hold_to_start
+	test_shift_keys
+	beq boot_gem
+.auto_start:
+
 ; Get the resolution of the screen. Low res and high res (640x400 on a
 ; mono monitor) both have a picture of their own; userfw sees which it
 ; is from the shifter and the RP draws that. Anything else is switched
@@ -395,6 +403,9 @@ start_rom_code:
 	cmp.l #$80000, phystop.w
 	blo .not_enough_ram
 
+	tst.w NO_AUTOSTART_ADDR
+	bne.s .start				; off: Shift has just started it
+
 ; The RP asks for the desktop after the user quits a game: it resets the
 ; ST to get its memory back, and without this the machine would come
 ; straight back up in the game the user just left. One boot only -- the
@@ -415,7 +426,9 @@ start_rom_code:
 ; Either shift key held means skip the game and carry on booting to the
 ; desktop, where an Xpad provider in the AUTO folder gets a chance to
 ; install itself before MD/DOOM takes the machine over.
-	check_shift_keys
+	test_shift_keys
+	bne boot_gem
+.start:
 
 ; Relocate the user firmware into ST RAM and run it from there. It used
 ; to run in place at $FA0800 for the whole session, which kept the
@@ -654,6 +667,9 @@ msg_run_from_c:
 	dc.b ": Run "
 	tos_name
 	dc.b " from drive c",$d,$a,0
+	even
+msg_hold_to_start:
+	dc.b "Hold SHIFT at boot to start it",$d,$a,0
 	even
 msg_in_use:
 	msg_name

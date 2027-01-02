@@ -45,6 +45,7 @@
 #include "i_system.h"
 #include "i_timer.h"
 #include "i_video.h"
+#include "md_settings.h"
 #include "picodoom.h"
 #include "tables.h"
 #include "v_video.h"
@@ -177,7 +178,7 @@ static void apply_palette(int pal) {
 void I_MD_MusicPump(void);
 
 void I_MD_PresentFrame(void) {
-  /* A dither change asked for by keypad * since the last frame. Done
+  /* A dither change asked for by a key since the last frame. Done
    * here, not where the key was seen: the renderer polls
    * input mid-frame and the LUT rebuild has no business running there
    * (see I_MD_ApplyVideoMode). Core 1 is idle from the join in
@@ -205,6 +206,7 @@ void I_MD_PresentFrame(void) {
 #endif
     I_VideoBuffer = saved;
   }
+  MD_SettingsDraw();
 
   if (next_pal != -1) {
     /* The gamma key asks for a re-apply by re-posting the page it is
@@ -248,8 +250,7 @@ void I_MD_PresentFrame(void) {
 
   /* Core 1 is idle from here until the next pd_begin_frame, so this is
    * where anything that needs to park it (a flash write) can run. */
-  extern void I_MD_FlushVideoSettings(void);
-  I_MD_FlushVideoSettings();
+  I_MD_FlushSettings();
 
   /* The next stretch of the song from the SD card (i_mdmusic.c). */
   I_MD_MusicPump();

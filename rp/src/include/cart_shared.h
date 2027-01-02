@@ -214,7 +214,7 @@
 #define CART_MELT_REC_MAX_COST           256u /* the most one record may cost */
 
 /* Shared-variable slot 5: the TT's internal speaker, a word the RP sets
- * with keypad ( -- 0 off (as the region starts), else on. On a TT only
+ * from its setting -- 0 off (as the region starts), else on. On a TT only
  * (bit 1 of the sound report), the m68k switches it through bit 6 of the
  * YM's port A and puts TOS's setting back on the way out. Mirrored as
  * SPEAKER_ADDR in userfw.s. */
@@ -226,6 +226,14 @@
  * asked for. The m68k passes it on to an Xpad provider that can, and
  * stops it. Mirrored as RUMBLE_ADDR in userfw.s. */
 #define CART_RUMBLE_OFFSET               (CART_SHARED_VARIABLES_OFFSET + 24)
+
+/* Shared-variable slot 7: a word that is non-zero when the settings' AUTO
+ * START is off. Zero, as the region starts, is on, the default. TOS runs
+ * the cartridge long before the game could be asked, so the RP writes this
+ * before it serves the cartridge, whenever it puts the image back, and
+ * when the setting changes (emul.c). Mirrored as NO_AUTOSTART_ADDR in
+ * main.s. */
+#define CART_NO_AUTOSTART_OFFSET         (CART_SHARED_VARIABLES_OFFSET + 28)
 
 /* APP_FREE arena starts after the audio buffer. */
 #define CART_APP_FREE_OFFSET                                                  \

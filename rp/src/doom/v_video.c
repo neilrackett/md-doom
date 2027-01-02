@@ -205,7 +205,19 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
         uint8_t *orig = dest_screen + (patchlist[l].entry.y) * SCREENWIDTH + patchlist[l].entry.x;
         const patch_t *patch = resolve_vpatch_handle(patchlist[l].entry.patch_handle);
 #if RAVEN
-        const uint8_t *const pal = vpatch_palette(patch);
+        const uint8_t *pal = vpatch_palette(patch);
+#if HEXEN || HERETIC
+        uint8_t menu_pal[16];
+        if (patchlist[l].entry.repeat == HX_PATCH_MENU) {
+            /* The greys start the palette, black first, 33 of them in Hexen and
+             * 36 in Heretic; its letters' few others are their dark edge */
+            for (int i = 0; i < (int)sizeof(menu_pal); i++) {
+                const int grey = pal[i] > 35 ? 6 : pal[i];
+                menu_pal[i] = HEXEN ? 165 + grey / 2 : 209 + grey * 2 / 5; /* red, green */
+            }
+            pal = menu_pal;
+        }
+#endif
 #else
         const uint8_t *pal;
         if (!vpatch_has_shared_palette(patch)) {
@@ -389,7 +401,7 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
         }
 #if RAVEN
         /* MD/Hexen: nothing repeats; it is how many of a mana vial's rows are
-         * empty, or one of the two ways to be faint. */
+         * empty, or one of the two ways to be faint, or above. */
         if (repeat >= HX_PATCH_FAINT) {
             for (int y = 0; y < h0; y++) {
                 uint8_t *const row = orig + y * SCREENWIDTH;
@@ -397,7 +409,7 @@ void V_DrawPatchList(const vpatchlist_t *patchlist) {
                     if (repeat == HX_PATCH_FAINTER || !(y & 1)) row[x] = 0;
                 }
             }
-        } else if (repeat) {
+        } else if (repeat && repeat != HX_PATCH_MENU) {
             for (int y = 1; y <= repeat; y++) memset(orig + y * SCREENWIDTH + 1, 0, 3);
         }
 #else

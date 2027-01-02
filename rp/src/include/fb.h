@@ -108,6 +108,7 @@ void fb_pump_rom3(void);
  * for the liveness check to watch for standing still; callers outside
  * only ever ask whether it has happened. */
 bool fb_st_relocated(void);
+#define FB_WAIT_FOREVER UINT32_MAX /* the 32-bit microseconds never get there */
 bool fb_wait_st_reloc(uint32_t timeout_ms);
 
 /* True when the ST is in high res on a mono monitor (640x400, one

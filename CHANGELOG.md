@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+In all four games:
+
+- Settings: press keypad \* at any time, or Select on a gamepad while the
+  menu is open. They have the version and credits, quit, auto start,
+  timings (the frame rate), the dither, the status bar and a TT's
+  internal speaker, and your choices are remembered.
+- Auto start: turn it off, and your ST boots to the desktop instead of the
+  game, which you then run from the cartridge icon. Holding Shift at boot
+  does the opposite, once. It saves holding Shift every time if you play
+  with a gamepad.
+- The dither is in the settings, and has moved from keypad \* to keypad /
+  in Doom and Heretic. In Hexen that key jumps, and in Strife it shows the
+  last message again.
+- A TT's internal speaker stays as you left it. It used to be off at every
+  start.
+
 ## v1.1.18 (2027-01-01)
 
 - A better picture on an ST or STE, above all on a plain ST: greys are

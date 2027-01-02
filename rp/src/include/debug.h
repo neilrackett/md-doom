@@ -30,9 +30,9 @@
      * printf for the former, while the latter drags in newlib's, and    \
      * with it the floating-point formatter -- about 14 KB of flash the  \
      * debug build has not got. Both land on the same UART. Nor has it   \
-     * room for every file's full path, as __FILE__ would be. */         \
-    printf("%s:%d:%s(): " fmt "", __FILE_NAME__, __LINE__, __func__,    \
-           ##__VA_ARGS__);                                              \
+     * room for every file's full path, as __FILE__ would be, or for     \
+     * every function's name. */                                         \
+    printf("%s:%d: " fmt "", __FILE_NAME__, __LINE__, ##__VA_ARGS__);   \
   } while (0)
 #define DPRINTFRAW(fmt, ...)             \
   do {                                   \

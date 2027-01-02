@@ -32,6 +32,7 @@
 #endif
 #include "doomtype.h"
 #include "i_system.h"
+#include "md_settings.h"
 #include "v_video.h"
 #include "w_wad.h"
 #include "whddata.h"
@@ -50,6 +51,7 @@
 #endif
 #include "debug.h"
 #include "doom_video.h"
+#include "emul.h"
 #include "fb.h"
 #include "fb_chunked.h"
 #include "fb_font.h"
@@ -272,10 +274,11 @@ void doomgame_start(const char *folder) {
     program_pack(FIRST_PACK);
   }
 
-  /* The dither and screen size chosen last time (keypad *, and - and
-   * +). The size has to be in before R_Init, which sizes the view from
-   * it. */
+  /* The settings chosen last time. The size has to be in before R_Init,
+   * which sizes the view from it. AUTO START is emul.c's. */
   {
+    md_show_timings = aconfig_getBool(ACONFIG_PARAM_TIMINGS);
+    audio_set_tt_speaker(aconfig_getBool(ACONFIG_PARAM_TT_SPEAKER));
     SettingsConfigEntry *e = settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_DITHER);
     int v = e ? atoi(e->value) : (int)DOOM_VIDEO_DITHER_BAYER4;
     if (v >= 0 && v < (int)DOOM_VIDEO_DITHER_COUNT) doom_video_set_dither((doom_video_dither_t)v);
@@ -293,21 +296,31 @@ void doomgame_start(const char *folder) {
 #endif
 }
 
-/* Remember the dither and screen size across sessions.
- * The keys are seen from the input poll, which the renderer also runs
- * mid-frame while Core 1 is busy in its render job, so the write is only
- * requested here and done from I_MD_PresentFrame, where Core 1 is idle
- * and can be parked for the flash access. */
-static bool s_video_settings_dirty;
+/* Remember the settings across sessions. The keys are seen from the input
+ * poll, which the renderer also runs mid-frame while Core 1 is busy in its
+ * render job, so the write is only requested here and done from
+ * I_MD_PresentFrame, where Core 1 is idle and can be parked for the flash
+ * access. Each one erases a sector with the interrupts off, which is long
+ * enough to hear, so it waits for the last of a run of changes, such as a
+ * direction held on a gamepad. */
+#define SETTINGS_WAIT_US 500000u
+static bool s_settings_dirty;
+static uint32_t s_settings_changed_us;
 
-void I_MD_SaveVideoSettings(void) { s_video_settings_dirty = true; }
+void I_MD_SaveSettings(void) {
+  s_settings_dirty = true;
+  s_settings_changed_us = time_us_32();
+}
 
-void I_MD_FlushVideoSettings(void) {
-  if (!s_video_settings_dirty) return;
-  s_video_settings_dirty = false;
+void I_MD_FlushSettings(void) {
+  if (!s_settings_dirty || time_us_32() - s_settings_changed_us < SETTINGS_WAIT_US) return;
+  s_settings_dirty = false;
   SettingsContext *ctx = aconfig_getContext();
   settings_put_integer(ctx, ACONFIG_PARAM_DITHER, (int)doom_video_get_dither());
   settings_put_integer(ctx, ACONFIG_PARAM_SCRNSIZE, (int)screenblocks);
+  settings_put_bool(ctx, ACONFIG_PARAM_TIMINGS, md_show_timings);
+  settings_put_bool(ctx, ACONFIG_PARAM_TT_SPEAKER, audio_get_tt_speaker());
+  settings_put_bool(ctx, ACONFIG_PARAM_AUTO_START, emul_get_auto_start());
   fb_core1_park();
   settings_save(ctx, true);
   fb_core1_unpark();

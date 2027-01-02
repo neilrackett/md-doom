@@ -148,7 +148,7 @@ int fb_init(const struct FB_MODE *mode) {
 
 /* Boot splash rendered via the chunked path.
  *
- * fb_font's render_text writes directly into fb_chunked_buffer (one byte
+ * fb_font writes directly into fb_chunked_buffer (one byte
  * per pixel, palette index in low nibble); fb_chunky_to_planar publishes
  * the whole buffer into the cart FB. The app (doomapp.c) owns every
  * frame after boot -- these two entry points only paint the one splash

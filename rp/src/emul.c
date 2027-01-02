@@ -69,11 +69,30 @@ static void cart_skip_autostart(bool skip) {
       skip ? cart_asM68kLong(CART_SKIP_AUTOSTART_MAGIC) : 0u;
 }
 
+/* The word main.s goes by, which the ST reads as it boots. */
+static volatile uint16_t *no_autostart_word(void) {
+  return (volatile uint16_t *)((uint8_t *)&__rom_in_ram_start__ +
+                               CART_NO_AUTOSTART_OFFSET);
+}
+
+bool emul_get_auto_start(void) { return *no_autostart_word() == 0u; }
+
+void emul_set_auto_start(bool on) { *no_autostart_word() = !on; }
+
+/* Zero the whole 64 KB shared region -- RP2040 RAM is undefined at
+ * power-on, firmware.py only emits the bytes up to the last non-zero in
+ * BOOT.BIN, and every byte the m68k can see must be deterministic -- then
+ * copy the cartridge image into it, with the word above as it should be. */
+static void load_cart_image(bool auto_start) {
+  ERASE_FIRMWARE_IN_RAM();
+  COPY_FIRMWARE_TO_RAM((uint16_t *)target_firmware, target_firmware_length);
+  emul_set_auto_start(auto_start);
+}
+
 static void restore_cart_image(void) {
   audio_stop_vbl_timer();
   multicore_reset_core1();
-  ERASE_FIRMWARE_IN_RAM();
-  COPY_FIRMWARE_TO_RAM((uint16_t *)target_firmware, target_firmware_length);
+  load_cart_image(emul_get_auto_start());
 }
 
 /* Ask the m68k to reset itself, and keep asking: it reads the sentinel
@@ -184,12 +203,7 @@ void emul_start() {
   }
 #endif
 
-  // RP2040 RAM is undefined at power-on and firmware.py only emits the
-  // bytes up to the last non-zero in BOOT.BIN, so zero the whole 64 KB
-  // shared region first -- every byte the m68k can see must be
-  // deterministic -- then copy the cartridge image into it.
-  ERASE_FIRMWARE_IN_RAM();
-  COPY_FIRMWARE_TO_RAM((uint16_t *)target_firmware, target_firmware_length);
+  load_cart_image(aconfig_getBool(ACONFIG_PARAM_AUTO_START));
   cart_check("post-copy");
 
   // The user quit the last session, so ask the m68k not to autostart
@@ -227,8 +241,11 @@ void emul_start() {
   // region we want to reclaim. A boot without it is not an error -- no
   // ST attached, an older firmware image, or the user held Shift for
   // the desktop -- it simply means the reclaim stays off, so say which
-  // of the two happened on every boot.
-  if (fb_wait_st_reloc(ST_RELOC_TIMEOUT_MS)) {
+  // of the two happened on every boot. With AUTO START off every boot is
+  // to the desktop, for as long as the user likes, so wait for the game
+  // to be run: it would have to do without the reclaim for nothing.
+  if (fb_wait_st_reloc(emul_get_auto_start() ? ST_RELOC_TIMEOUT_MS
+                                             : FB_WAIT_FOREVER)) {
     DPRINTF("ST relocated to RAM; cartridge code area is reclaimable\n");
     watchdog_hw->scratch[1] = 0; /* a good boot clears the loss strikes */
     fb_set_st_lost_handler(st_lost_recover);

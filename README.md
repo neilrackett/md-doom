@@ -99,13 +99,13 @@ A new version of MD/Heretic, MD/Hexen or MD/Strife that keeps its saved games di
 
 ### Starting from the desktop
 
-The game starts when you power on your ST. To boot to the desktop instead, hold either **Shift** key while it powers on, as the boot screen says. You can then start the game by opening the cartridge icon (the lower-case `c` drive) and running its program, which is how you play with a [gamepad](#using-a-gamepad).
+The game starts when you power on your ST. To boot to the desktop instead, hold either **Shift** key while it powers on, as the boot screen says, or turn **Auto start** off in the [settings](#settings) to go there every time (holding Shift then starts the game). You can then start the game by opening the cartridge icon (the lower-case `c` drive) and running its program, which is how you play with a [gamepad](#using-a-gamepad).
 
 The games need a fixed region of memory for their screens. Started from the desktop, a game checks that nothing else is using it first; if something is (a resident program, a RAM disk), it says so and takes you back to the desktop. Letting it start on its own from the cartridge always works, as it runs before the AUTO folder does.
 
 ### Using a gamepad
 
-Gamepads need an [Xpad](https://neilrackett.com/atarist/atarist-xpad) driver that runs from your AUTO folder, such as [COMpad](https://neilrackett.com/atarist/pico-compad)'s `COMPAD.PRG`, and TOS 1.06 or later (or a program that adds a cookie jar to an older one). The driver has to be loaded first, so [start the game from the desktop](#starting-from-the-desktop).
+Gamepads need an [Xpad](https://neilrackett.com/atarist/atarist-xpad) driver that runs from your AUTO folder, such as [COMpad](https://neilrackett.com/atarist/pico-compad)'s `COMPAD.PRG`, and TOS 1.06 or later (or a program that adds a cookie jar to an older one). The driver has to be loaded first, so [start the game from the desktop](#starting-from-the-desktop); with Auto start off, you don't need to hold Shift each time.
 
 The sticks are proportional, and the gamepad rumbles when you fire, land a punch or get hurt, if it can and its driver supports it. On an STE the picture updates up to 25 times a second with a driver loaded, because it needs some of your ST's time too.
 
@@ -161,24 +161,41 @@ The sticks are proportional, and the gamepad rumbles when you fire, land a punch
 
 ### Menus and settings
 
-| Action                                  | Keyboard     | Mouse        | Joystick (port 1) | Xpad gamepad           |
-| --------------------------------------- | ------------ | ------------ | ----------------- | ---------------------- |
-| Open or close the menu                  | Esc          |              |                   | Start                  |
-| Move, change a setting                  | ↑ ↓ ← →      |              | All directions    | D-pad or left stick    |
-| Select, yes                             | Return, Y    | Right button | Fire              | South (A)              |
-| Back, no                                | Backspace, N |              |                   | East (B)               |
-| Save, load (not in Doom)                | F2, F3       |              |                   |                        |
-| Quick-save, quick-load (not in Doom)    | F6, F9       |              |                   |                        |
-| Sound volume                            | F4           |              |                   |                        |
-| End game                                | F7           |              |                   |                        |
-| Messages on, off                        | F8           |              |                   |                        |
-| [Screen size](#screen-size)             | - and +      |              |                   |                        |
-| Gamma                                   | Help         |              |                   |                        |
-| [Dither](#colours-and-dithering)        | Keypad \*    |              |                   |                        |
-| [TT's internal speaker](#tt-and-falcon) | Keypad (     |              |                   |                        |
-| Quit                                    | F10          |              |                   |                        |
-| Quit: to the desktop                    | Y            | Right button | Fire              | South (A) or North (Y) |
-| Quit: to the Booster                    | B            |              |                   | West (X)               |
+| Action                                              | Keyboard     | Mouse        | Joystick (port 1) | Xpad gamepad           |
+| --------------------------------------------------- | ------------ | ------------ | ----------------- | ---------------------- |
+| Open or close the menu                              | Esc          |              |                   | Start                  |
+| Move, change a setting                              | ↑ ↓ ← →      |              | All directions    | D-pad or left stick    |
+| Select, yes                                         | Return, Y    | Right button | Fire              | South (A)              |
+| Back, no                                            | Backspace, N |              |                   | East (B)               |
+| Save, load (not in Doom)                            | F2, F3       |              |                   |                        |
+| Quick-save, quick-load (not in Doom)                | F6, F9       |              |                   |                        |
+| Sound volume                                        | F4           |              |                   |                        |
+| End game                                            | F7           |              |                   |                        |
+| Messages on, off                                    | F8           |              |                   |                        |
+| [Settings](#settings)                               | Keypad \*    |              |                   | Select, in the menu    |
+| [Screen size](#screen-size)                         | - and +      |              |                   |                        |
+| Gamma                                               | Help         |              |                   |                        |
+| [Dither](#colours-and-dithering) (Doom and Heretic) | Keypad /     |              |                   |                        |
+| [TT's internal speaker](#tt-and-falcon)             | Keypad (     |              |                   |                        |
+| Quit                                                | F10          |              |                   |                        |
+| Quit: to the desktop                                | Y            | Right button | Fire              | South (A) or North (Y) |
+| Quit: to the Booster                                | B            |              |                   | West (X)               |
+
+### Settings
+
+Press keypad \* at any time to open the settings, which are the same in all four games and are remembered:
+
+| Setting    | What it does                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| About      | The version, the credits, and the sound and screen in use                                               |
+| Quit       | To the desktop or the Booster                                                                           |
+| Auto start | On, the game starts when you power on your ST; off, you go [to the desktop](#starting-from-the-desktop) |
+| Timings    | Shows how many frames a second the game is drawing, in the top right corner                             |
+| Dither     | How [colours are mixed](#colours-and-dithering) in 16 colours or mono                                   |
+| Status bar | On, it is there; off, the game has the [whole screen](#screen-size)                                     |
+| TT speaker | Turns a [TT's internal speaker](#tt-and-falcon) on or off                                               |
+
+↑ and ↓ move, ← and → change a setting, and Esc or keypad \* closes the box. You only see the settings that your machine has a use for.
 
 ## Picture and sound
 
@@ -186,21 +203,21 @@ The sticks are proportional, and the gamepad rumbles when you fire, land a punch
 
 On an ST or STE the palette is adaptive: it picks the 16 colours for each frame from what is on screen. Dark corridors get dark shades and brown rooms get browns, so there is less dither and less colour cast than with a fixed palette. Shades in between are mixed from up to three of them. The status bar gets 16 colours of its own as well, switched in part-way down the screen.
 
-Keypad \* cycles through the dither options, and your choice is remembered: nearest colour, 2×2 Bayer, 4×4 Bayer (default), blue noise, and checkerboard (each colour is one of the 16, or two of them half and half, nothing in between).
+You can choose how they are mixed in the [settings](#settings), or with keypad / in Doom and Heretic: nearest colour, 2×2 Bayer, 4×4 Bayer (default), blue noise, and checkerboard (each colour is one of the 16, or two of them half and half, nothing in between).
 
 ### Screen size
 
-There are two: the view with the status bar, or the whole 320×200 for the game without it, exactly as the originals did at their largest setting. Your choice is remembered. The sizes in between are not available, because this renderer cannot draw a narrower view.
+There are two: the view with the status bar, or the whole 320×200 for the game without it, exactly as the originals did at their largest setting. Use the - and + keys or the [settings](#settings), and your choice is remembered. The sizes in between are not available, because this renderer cannot draw a narrower view.
 
 ### Mono monitors
 
-On a mono monitor (the SM124, or anything else in ST high res) the games run in black and white at 640×400. Every pixel becomes a 2×2 block, but the dither works at the full resolution, so its pattern is twice as fine as the picture. Keypad \* still cycles the dither options. A mono screen refreshes at 71 Hz and copying a whole screen takes longer than one of those, so the picture updates every other refresh: about 36 times a second, which is still more often than the game itself moves on (35).
+On a mono monitor (the SM124, or anything else in ST high res) the games run in black and white at 640×400. Every pixel becomes a 2×2 block, but the dither works at the full resolution, so its pattern is twice as fine as the picture. You have the same dither options. A mono screen refreshes at 71 Hz and copying a whole screen takes longer than one of those, so the picture updates every other refresh: about 36 times a second, which is still more often than the game itself moves on (35).
 
 ### TT and Falcon
 
 On a TT or a Falcon with a colour monitor you get the games' own 256 colours, with no dithering: TT Low on a TT, and the Falcon's 256-colour mode at 320×240 on a VGA monitor or 320×200 on an RGB monitor or a TV. A 256-colour screen is twice the size of a 16-colour one, so each frame reaches your machine in two halves and the frame rate is lower than in 16 colours. On a mono monitor both machines use the mono picture as above.
 
-A TT's internal speaker is off whenever a game starts, and Keypad ( turns it on or off; TOS's setting comes back when you leave.
+A TT's internal speaker is off until you turn it on, with keypad ( or in the [settings](#settings), and your choice is remembered. TOS's setting comes back when you leave.
 
 ### Music and sound effects
 

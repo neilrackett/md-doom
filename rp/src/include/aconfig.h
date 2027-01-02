@@ -42,6 +42,9 @@ extern "C" {
 #define ACONFIG_PARAM_MODE "MODE"
 #define ACONFIG_PARAM_DITHER "DITHER"   /* doom_video_dither_t, saved on change */
 #define ACONFIG_PARAM_SCRNSIZE "SCRNSIZE" /* view blocks, 10 or 11, saved on change */
+#define ACONFIG_PARAM_TIMINGS "TIMINGS" /* the frame rate on screen */
+#define ACONFIG_PARAM_TT_SPEAKER "TT_SPEAKER"
+#define ACONFIG_PARAM_AUTO_START "AUTO_START"
 
 #define ACONFIG_SUCCESS 0
 #define ACONFIG_INIT_ERROR -1
@@ -101,6 +104,14 @@ int aconfig_init(const char *currentAppId);
  * application
  */
 SettingsContext *aconfig_getContext(void);
+
+/**
+ * @brief Returns whether a boolean setting of the application is on.
+ *
+ * @param key One of the ACONFIG_PARAM_ names.
+ * @return bool True if it is "true", false if it is anything else or missing.
+ */
+bool aconfig_getBool(const char *key);
 
 #ifdef __cplusplus
 }
