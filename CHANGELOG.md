@@ -17,6 +17,8 @@ In all four games:
   last message again.
 - A TT's internal speaker stays as you left it. It used to be off at every
   start.
+- The messages at boot are laid out as MD/SideBlaster's are, with the
+  game's name and version in a bar across the top of a cleared screen.
 
 ## v1.1.18 (2027-01-01)
 

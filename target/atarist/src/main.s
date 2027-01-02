@@ -370,9 +370,8 @@ start_rom_code:
 ; the resolution TOS chose, unless Shift is held, which starts it now.
 	tst.w NO_AUTOSTART_ADDR
 	beq.s .auto_start
-	print banner_txt
-	print msg_run_from_c
-	print msg_hold_to_start
+	bsr print_banner
+	print msg_how_to_start
 	test_shift_keys
 	beq boot_gem
 .auto_start:
@@ -392,9 +391,9 @@ start_rom_code:
 .rez_ok:
 
 ; Banner first, every other message underneath it. Cconws works at this
-; point in the boot, and the text lands on the normal TOS boot console,
-; above whatever TOS prints next, until the game takes the screen.
-	print banner_txt
+; point in the boot: it clears the normal TOS boot console, and the text
+; stays above whatever TOS prints next, until the game takes the screen.
+	bsr print_banner
 
 ; The user firmware puts its two screen pages at $70000 and $78000 and
 ; keeps its per-VBL state in their tails, so it needs RAM up to $80000.
@@ -505,6 +504,21 @@ rom_function:
     moveq #0, d7				; no RAM for 256 colours (see _memtop)
     jmp USERFW
 
+; The boot banner, printed above every message either entry path produces,
+; and laid out as MD/SideBlaster's is. Its first line is a bar in reverse
+; video, right across a cleared screen: more spaces than TT high's 160
+; columns, with line wrap off (ESC w), so that anywhere narrower the rest
+; land on the last column. They are printed a few at a time because this
+; code has to end before USERFW. Clobbers d3.
+print_banner:
+	print banner_txt
+	moveq #7, d3
+.bar:
+	print bar_txt
+	dbf d3, .bar
+	print banner_end_txt
+	rts
+
 ; Shared functions included at the end of the file
 ; Don't forget to include the macros for the shared functions at the top of file
     include "inc/sidecart_functions.s"
@@ -613,17 +627,17 @@ cart_run:
 	jmp UFW_RAM_DEST
 
 .cart_run_no_ram:
-	print banner_txt
+	bsr print_banner
 	print msg_no_ram
 	bra .cart_run_return
 
 .cart_run_in_use:
-	print banner_txt
+	bsr print_banner
 	print msg_in_use
 	bra.s .cart_run_return
 
 .cart_run_bad:
-	print banner_txt
+	bsr print_banner
 	print msg_bad_image
 
 	; The desktop clears the screen for a .TOS program and redraws as
@@ -645,46 +659,47 @@ cart_run:
 ; print's pea takes an absolute address, so the block copied below the
 ; screen reaches these here in the cartridge, as it already does for the
 ; banner.
-msg_name macro	; what the game being built is called, at the start of a line
-	dc.b $d,$a
-	game_name
-	endm
-
 msg_no_ram:
-	msg_name
-	dc.b ": Needs 512 KB of RAM",$d,$a,0
+	dc.b "Needs 512 KB of RAM",$d,$a,$d,$a,0
 	even
 msg_bad_image:
-	msg_name
-	dc.b ": Bad firmware image",$d,$a,0
+	dc.b "Bad firmware image",$d,$a,$d,$a,0
 	even
 msg_shift_hint:
-	msg_name
-	dc.b ": Hold SHIFT for the desktop",$d,$a,0
+	dc.b "Hold SHIFT for the desktop",$d,$a,$d,$a,0
 	even
-msg_run_from_c:
-	msg_name
-	dc.b ": Run "
+msg_how_to_start:				; AUTO START off
+	dc.b "Hold SHIFT at boot or run "
 	tos_name
-	dc.b " from drive c",$d,$a,0
+	dc.b $d,$a,"from drive c to play",$d,$a,$d,$a,0
 	even
-msg_hold_to_start:
-	dc.b "Hold SHIFT at boot to start it",$d,$a,0
+msg_run_from_c:					; after Quit
+	dc.b "Run "
+	tos_name
+	dc.b " from drive c to play",$d,$a,$d,$a,0
 	even
 msg_in_use:
-	msg_name
-	dc.b ": The RAM it needs is in use.",$d,$a
-	dc.b "Reset to start it from the cartridge.",$d,$a,0
+	dc.b "The RAM it needs is in use.",$d,$a
+	dc.b "Reset to start it from the cartridge.",$d,$a,$d,$a,0
 	even
 msg_press_key:
-	dc.b $d,$a,"Press any key",$d,$a,0
+	dc.b "Press any key",$d,$a,0
 	even
 
-; Boot banner, printed above every message either entry path produces.
+; print_banner's. Every line here fits low resolution's 40 columns.
 banner_txt:
+	dc.b 27,"E",27,"w",27,"p "
 	game_name
 	dc.b " "
 	game_version
-	dc.b " (c)2026 Neil Rackett",$d,$a
-	dc.b "GPLv3 neilrackett.com/atarist",$d,$a,0
+	dc.b 0
+	even
+bar_txt:
+	dcb.b 20,32
+	dc.b 0
+	even
+banner_end_txt:
+	dc.b 27,"q",$d,$a
+	dc.b "GPLv3 (c)2026 Neil Rackett",$d,$a
+	dc.b "neilrackett.com/atarist",$d,$a,$d,$a,0
 	even
