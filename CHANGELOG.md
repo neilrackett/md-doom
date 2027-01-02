@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.19 (2027-01-02)
 
 In all four games:
 
@@ -21,6 +21,21 @@ In all four games:
   "STARTING UP..." and the first loading screen. Any key or button skips it.
 - The messages at boot are laid out as MD/SideBlaster's are, with the
   game's name and version in a bar across the top of a cleared screen.
+
+## MD/Strife v1.0.1 (2027-01-02)
+
+- The settings, auto start and the rest of MD/DOOM v1.1.19. The level packs
+  and saved games you have still work.
+
+## MD/Hexen v1.0.4 (2027-01-02)
+
+- The settings, auto start and the rest of MD/DOOM v1.1.19. The level packs
+  and saved games you have still work.
+
+## MD/Heretic v1.0.3 (2027-01-02)
+
+- The settings, auto start and the rest of MD/DOOM v1.1.19. The level packs
+  and saved games you have still work.
 
 ## v1.1.18 (2027-01-01)
 
